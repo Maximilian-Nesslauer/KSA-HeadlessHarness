@@ -19,6 +19,7 @@ public sealed class RunnerCleanupTest : IHarnessTest
     internal static bool LifeSupportBefore;
     internal static bool RequireSignalBefore;
     internal static bool KfsBefore;
+    internal static int? TerrainModifiersBefore;
 
     public string Name => "runner-cleanup";
 
@@ -57,6 +58,16 @@ public sealed class RunnerCleanupTest : IHarnessTest
             Vehicle leaked = VehicleSpawner.SpawnCopy(source, source.Orbit.Parent, LeakedVehicleId, orbit);
             t.Check("spawned the vehicle to leave behind", leaked.Id.StartsWith(LeakedVehicleId, StringComparison.Ordinal), leaked.Id);
         }
+        // A terrain switch scope left open on purpose: the runner must turn the modifier on again.
+        TerrainModifiersBefore = null;
+        if (system.HomeBody is Celestial home && HeadlessTerrain.HasCpuModifiers(home) && home.BodyTemplate?.TerrainReference is TerrainReference terrain
+            && terrain.TerrainModifiers.Count > 0)
+        {
+            TerrainModifiersBefore = home.TerrainModifiersRenderData!.NumModifiers;
+            string key = terrain.TerrainModifiers[0].Key;
+            _ = HeadlessTerrain.DisableModifiers(home, key);
+            t.Info($"turned '{key}' off on '{home.Id}' and left the scope open");
+        }
         InputEvents.SimSpeedBuffer.Add(new InputEvents.SimSpeedData { Speed = new SimSpeed(17) });
         return t.Finish();
     }
@@ -80,6 +91,8 @@ public sealed class RunnerCleanupVerifyTest : IHarnessTest
         t.Check("radiation rule put back", Universe.Rules.Radiation == RunnerCleanupTest.RadiationBefore);
         t.Check("life support rule put back", Universe.Rules.LifeSupport == RunnerCleanupTest.LifeSupportBefore);
         t.Check("require signal rule put back", Universe.Rules.RequireSignal == RunnerCleanupTest.RequireSignalBefore);
+        if (RunnerCleanupTest.TerrainModifiersBefore is int modifiers && session.System.HomeBody is Celestial home)
+            t.Check("terrain modifier switch put back", home.TerrainModifiersRenderData?.NumModifiers == modifiers);
         t.Check("force off rails off", !PhysicsBubble._forceOffRails);
         t.Check("kFS switch put back", KfsPrototype.Enabled == RunnerCleanupTest.KfsBefore);
         t.Check("pending speed request discarded", InputEvents.SimSpeedBuffer.Count == 0);
