@@ -33,6 +33,7 @@ public sealed class SaveUniverseRoundTripTest : IHarnessTest
         bool radiation = Universe.Rules.Radiation;
         bool lifeSupport = Universe.Rules.LifeSupport;
         bool requireSignal = Universe.Rules.RequireSignal;
+        CommsRules comms = Universe.Rules.Comms;
         string? controlledId = Program.ControlledVehicle?.Id;
         bool ok = true;
         try
@@ -51,12 +52,9 @@ public sealed class SaveUniverseRoundTripTest : IHarnessTest
             UniverseData data = SaveRoundTrip.ReadUniverse(xml);
             // The save names the opposite of the rules in force, the way a player's save made with
             // other settings would.
-            data.Rules = new GameRules
-            {
-                Radiation = !Universe.Rules.Radiation,
-                LifeSupport = !Universe.Rules.LifeSupport,
-                RequireSignal = !Universe.Rules.RequireSignal,
-            };
+            data.Rules.Radiation = !Universe.Rules.Radiation;
+            data.Rules.LifeSupport = !Universe.Rules.LifeSupport;
+            data.Rules.RequireSignal = !Universe.Rules.RequireSignal;
             string expectedXml = WithoutDoseRoundedToZero(xml, out int lostDoses);
             if (lostDoses > 0)
                 HarnessLog.Line($"[{Name}] {lostDoses} kitten dose(s) were saved as 0 Sv although they were above 0; " +
@@ -94,6 +92,7 @@ public sealed class SaveUniverseRoundTripTest : IHarnessTest
             Universe.Rules.Radiation = radiation;
             Universe.Rules.LifeSupport = lifeSupport;
             Universe.Rules.RequireSignal = requireSignal;
+            Universe.Rules.Comms = comms;
             Universe.SetSimulationSpeed(simulationSpeed, alert: false);
             TestSupport.DespawnNewVehicles(system, preexisting);
             Program.ControlledVehicle = controlledId != null ? system.Get(controlledId) as Vehicle : null;

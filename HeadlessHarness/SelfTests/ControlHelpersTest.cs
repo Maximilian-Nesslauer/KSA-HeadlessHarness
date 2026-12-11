@@ -22,7 +22,7 @@ public sealed class ControlHelpersTest : IHarnessTest
         CelestialSystem system = session.System;
         HashSet<string> preexisting = TestSupport.CollectVehicleIds(system);
         SimDriver driver = session.CreateDriver();
-        GameRules before = new GameRules { Radiation = Universe.Rules.Radiation, LifeSupport = Universe.Rules.LifeSupport };
+        GameRules before = new GameRules { Radiation = Universe.Rules.Radiation, LifeSupport = Universe.Rules.LifeSupport, RequireSignal = Universe.Rules.RequireSignal };
         bool ok = true;
         try
         {
@@ -66,6 +66,9 @@ public sealed class ControlHelpersTest : IHarnessTest
             ok &= Check("rules scope leaves life support", Universe.Rules.LifeSupport == before.LifeSupport);
         }
         ok &= Check("rules scope restores", Universe.Rules.Radiation == before.Radiation && Universe.Rules.LifeSupport == before.LifeSupport);
+        using (TestSupport.UseRules(requireSignal: !before.RequireSignal))
+            ok &= Check("rules scope sets require signal", Universe.Rules.RequireSignal == !before.RequireSignal);
+        ok &= Check("rules scope restores require signal", Universe.Rules.RequireSignal == before.RequireSignal);
         GameRules run = TestSupport.GetRunRules();
         HarnessLog.Line($"[{Name}] run rules: radiation={run.Radiation}, life support={run.LifeSupport}.");
         return ok;

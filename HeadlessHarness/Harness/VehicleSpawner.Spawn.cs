@@ -116,7 +116,13 @@ public static partial class VehicleSpawner
             ?? throw new InvalidOperationException($"vehicle save '{name}' has no root part instance.");
         EnsurePartsLoaded(design, name);
         vehicleId = PrepareId(system, id, options);
-        return PartTree.Deserialize(design);
+        PartTree tree = PartTree.Deserialize(design);
+        // Every save load of the game repairs resource groups that collapsed into one stage right
+        // after it builds the tree (UncompressedVehicleSave, the PartInstance constructor of Vehicle),
+        // before VehicleLaunchMenu.LoadPreview assigns tank contents, which reads the consumers per
+        // stage (PartTree.ReconfigureTanks).
+        tree.ResourceGroupList.RepairCollapsedStages();
+        return tree;
     }
 
     private static string PrepareId(CelestialSystem system, string id, SpawnOptions options)
@@ -177,9 +183,6 @@ public static partial class VehicleSpawner
                 vehicle.Parts.SequenceList.SetActiveSequence(data.ActiveSequence);
                 vehicle.Parts.SequenceList.ApplyEnvironments(data.SequenceEnvironments);
                 vehicle.Parts.FuelLinks.ApplySaveData(data.FuelLinks, data.RootPartInstance);
-                // Every save load of the game repairs resource groups that collapsed into one stage
-                // (Vehicle.DeserializeSave, UncompressedVehicleSave), so a save restores the same way here.
-                vehicle.Parts.ResourceGroupList.RepairCollapsedStages();
                 // VehicleTemplate.CreateInto has no mission; this restores it as
                 // PartTree.Deserialize(PartTreeData) does.
                 vehicle.Parts.VehicleMission = data.VehicleMission?.Clone();

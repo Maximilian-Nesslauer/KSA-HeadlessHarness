@@ -6,14 +6,15 @@ namespace HeadlessHarness.SelfTests;
 
 // The Require Signal rule with no comms link. A probe far beyond the range of the home body's ground
 // stations keeps attitude control only (Vehicle.ComputeAuthority with the default
-// SignalLossControl.AttitudeOnly), and Vehicle.HoldWithoutSignal sets its Auto burn mode back to
-// Manual, while a crewed pod at the same distance keeps full control. ForceControllable gives the
-// probe full authority, and with the rule off CommsNetwork.Update stops tracking and full control
-// returns. Opt-in, because the harness runs with the rule off by default.
+// SignalLossControl.AttitudeOnly): it keeps its Auto attitude, and Vehicle.HoldWithoutSignal shuts its
+// manual engine down because it has no uploaded burn. A crewed pod at the same distance keeps full
+// control and its engine. ForceControllable gives the probe full authority, and with the rule off
+// CommsNetwork.Update stops tracking and full control returns. Opt-in, because the harness runs
+// with the rule off by default.
 public sealed class ControlSignalTest : IHarnessTest
 {
-    // Beyond the Moon and inside the home body's sphere of influence, far past the range of a
-    // probe core antenna to a ground station.
+    // Altitudes above the home body: beyond the Moon and inside the sphere of influence, far past
+    // the range of a probe core antenna to a ground station with the default CommsRules.
     private const double ProbeAltitudeM = 800_000_000.0;
     private const double PodAltitudeM = 800_100_000.0;
     private const int Steps = 3;
@@ -38,7 +39,9 @@ public sealed class ControlSignalTest : IHarnessTest
                     return 0;
                 VehicleSpawner.SeatRandomCrew(pod);
                 probe.FlightComputer.AttitudeMode = FlightComputerAttitudeMode.Auto;
-                probe.FlightComputer.BurnMode = FlightComputerBurnMode.Auto;
+                // Throttle 0, so the engine switch is the only thing that changes.
+                TestSupport.SetManualControlInputs(probe, 0f, engineOn: true);
+                TestSupport.SetManualControlInputs(pod, 0f, engineOn: true);
 
                 driver.Step(1.0, Steps);
                 SignalStatus status = TestSupport.GetSignalStatus(probe);
@@ -47,14 +50,19 @@ public sealed class ControlSignalTest : IHarnessTest
                 ok &= Check("probe core powered (Controllable)", TestSupport.GetControl(probe) == VehicleControl.Controllable);
                 ok &= Check("probe keeps attitude only", TestSupport.GetAuthority(probe) == ControlAuthority.AttitudeOnly && !TestSupport.IsControllable(probe));
                 ok &= Check("probe keeps Auto attitude", probe.FlightComputer.AttitudeMode == FlightComputerAttitudeMode.Auto);
-                ok &= Check("probe auto burn set back to Manual", probe.FlightComputer.BurnMode == FlightComputerBurnMode.Manual);
+                ok &= Check("probe manual engine shut down", !TestSupport.GetManualControlInputs(probe).EngineOn);
                 ok &= Check("crewed pod keeps full control", TestSupport.GetAuthority(pod) == ControlAuthority.Full);
+                ok &= Check("crewed pod keeps its engine on", TestSupport.GetManualControlInputs(pod).EngineOn);
 
                 using (TestSupport.ForceControllable(probe))
                 {
                     driver.Step(1.0);
                     ok &= Check("forced probe has full authority", TestSupport.GetAuthority(probe) == ControlAuthority.Full);
                 }
+                driver.Step(1.0);
+                ok &= Check("after the forced scope: attitude only again, Auto attitude kept",
+                    TestSupport.GetAuthority(probe) == ControlAuthority.AttitudeOnly &&
+                    probe.FlightComputer.AttitudeMode == FlightComputerAttitudeMode.Auto);
             }
 
             driver.Step(1.0);

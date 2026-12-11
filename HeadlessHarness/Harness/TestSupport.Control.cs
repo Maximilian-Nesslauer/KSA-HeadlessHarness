@@ -153,8 +153,8 @@ public static partial class TestSupport
 
     #region Force controllable
 
-    // Vehicles the Vehicle.IsControllable postfix answers true for, with the number of open scopes
-    // that hold each. Read on the main thread only: every game reader of IsControllable runs there
+    // Vehicles the Vehicle.Authority postfix answers Full for, with the number of open scopes
+    // that hold each. Read on the main thread only: every game reader of Authority runs there
     // (Vehicle.UpdateControl in Universe.ApplyVehicleSolvers, the input drain and the UI).
     private static readonly Dictionary<Vehicle, int> _forced = new(ReferenceEqualityComparer.Instance);
 
@@ -167,7 +167,10 @@ public static partial class TestSupport
     // before and after it recomputes control, a forced vehicle never sees the transition that calls
     // Vehicle.ReleaseFlightComputer, and with full authority Vehicle.UpdateSignalControl does not
     // hold its burns for a missing signal, so its Auto modes stay. On dispose, a vehicle that the
-    // game holds uncontrollable gets that release once, as on the step it would have lost control.
+    // game holds at ControlAuthority.None gets that release once, as on the step it would have lost
+    // control. A forced vehicle has its burns marked uploaded on every step
+    // (Vehicle.MarkBurnsUploaded), so a burn changed inside the scope still flies after it under
+    // AttitudeOnly authority.
     //
     // Not Vehicle._overrideIsControllable: that debug flag is global and also changes
     // HasControlModule, which SolidRocket and PartFailure read. A KittenEva overrides Authority, so
@@ -211,7 +214,9 @@ public static partial class TestSupport
                     continue;
                 }
                 _forced.Remove(vehicle);
-                if (!vehicle.IsDisposed && !vehicle.IsControllable)
+                // Vehicle.UpdateControl releases only on a change to ControlAuthority.None; a vehicle
+                // left with AttitudeOnly or UploadedBurnsOnly keeps its Auto attitude in the game.
+                if (!vehicle.IsDisposed && vehicle.Authority == ControlAuthority.None)
                     _releaseFlightComputer!.Invoke(vehicle, null);
             }
         }
@@ -532,8 +537,9 @@ public static partial class TestSupport
 
     #region Missions
 
-    // The mission plan of the vehicle's part tree, which Vehicle.UpdatePerFrameData records progress
-    // on (MissionProgress.Record) and the life support forecast plans supplies with. The plan is
+    // The mission plan of the vehicle's part tree, which the arrival tracking of the system
+    // (ArrivalService.Update from CelestialSystem.UpdatePerFrameData) records progress for and the
+    // life support forecast plans supplies with. The plan is
     // stored as given, as MissionPicker does; null removes it.
     public static void SetMission(Vehicle vehicle, VehicleMissionPlan? mission) => vehicle.Parts.VehicleMission = mission;
 

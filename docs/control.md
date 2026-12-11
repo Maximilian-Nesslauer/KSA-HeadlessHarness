@@ -2,7 +2,7 @@
 
 Since KSA 2026.11.16.5901 a vehicle can lose control. After every solver apply, `Vehicle.UpdateControl` computes `Vehicle.ComputeControl(pod crew, probe core power)`: a command pod with an able kitten or a powered probe core gives control, anything else gives one of the `VehicleControl` reasons (`NoCrew`, `CrewIncapacitated`, `ProbeCoreUnpowered`, `ProbeCoreOff`, `ProbeCoreFailed`, `ProbeCoreStormStandby`, `ProbeCoreRebooting`). On the step a vehicle loses control, `Vehicle.ReleaseFlightComputer` queues its Auto attitude and burn modes back to Manual through `InputEvents.FlightComputerInputBuffer`, which the next `SimDriver.Step` drains at its top. Nothing on the solver path reads `IsControllable`, so the manual throttle stays, and a test that writes `BurnMode = Auto` after the loss keeps flying.
 
-Since KSA 2026.12.7.6067 control also has an authority. `Vehicle.UpdateControl` computes `Vehicle.ComputeAuthority(control, pod crew, signal, Rules.RequireSignal, Rules.Comms.LossLeaves)`: with the Require Signal rule on, a vehicle without able crew and without a comms link to a ground station keeps only `AttitudeOnly` (the default `SignalLossControl`) or `UploadedBurnsOnly` authority, and `Vehicle.HoldWithoutSignal` sets its Auto burn back to Manual and cuts a manual engine. `Vehicle.IsControllable` is `Authority == ControlAuthority.Full`. The harness turns the rule off by default (`KSA_HEADLESS_RULES` token `signal` turns it on), so `CommsNetwork.Update` stops tracking and every vehicle with control has full authority.
+Since KSA 2026.12.7.6067 control also has an authority. `Vehicle.UpdateControl` computes `Vehicle.ComputeAuthority(control, pod crew, signal, Rules.RequireSignal, Rules.Comms.LossLeaves)`: with the Require Signal rule on, a vehicle without able crew and without a comms link to a ground station keeps only `AttitudeOnly` (the default `SignalLossControl`) or `UploadedBurnsOnly` authority, and `Vehicle.HoldWithoutSignal` acts unless the first executable burn was uploaded with a link: it sets an Auto burn back to Manual, shuts a manual engine down and moves an Auto attitude with a track target to its attitude frame. `Vehicle.IsControllable` is `Authority == ControlAuthority.Full`. The harness turns the rule off by default (`KSA_HEADLESS_RULES` token `signal` turns it on), so `CommsNetwork.Update` stops tracking and every vehicle with control has full authority.
 
 The helpers below live in `TestSupport` (`HeadlessHarness/Harness/TestSupport.Control.cs`) and `SimDriver` (`SimDriver.StepLimit.cs`).
 
@@ -60,7 +60,7 @@ The radiation rule rolls avionics upsets in the private `Vehicle.RollUpset` from
 
 ## Missions
 
-`TestSupport.SetMission(vehicle, plan)` and `GetMission(vehicle)` set and read `PartTree.VehicleMission` (a `VehicleMissionPlan`), which `Vehicle.UpdatePerFrameData` records progress on and the life support forecast plans supplies with. The plan is stored as given; null removes it.
+`TestSupport.SetMission(vehicle, plan)` and `GetMission(vehicle)` set and read `PartTree.VehicleMission` (a `VehicleMissionPlan`), which the arrival tracking of the system records progress for (`ArrivalService.Update`, called by `CelestialSystem.UpdatePerFrameData`), and the life support forecast plans supplies with. The plan is stored as given; null removes it.
 
 ## Step limits
 
@@ -110,7 +110,7 @@ using (TestSupport.ForceControllable(vehicle))
 - `control-force` (default): an uncrewed pod stays controllable and on Auto attitude while forced and is released on dispose; a free one is released at once.
 - `control-helpers` (default): the rules scope, battery writes before and between steps, the forecast, the power switch, failed avionics and a reboot, the prediction of `EnsureControllable`, seeded upsets, missions and the hygiene helpers.
 - `control-probe-power` (opt-in): a probe-only vehicle runs its battery flat in 1 s steps; the loss lands within 5 s of `PowerForecast.Remaining`, the Auto modes go to Manual one step later, the manual throttle stays. Then 600 s steps with `ClipToGameStepLimit` find the loss within 5 s as well.
-- `control-signal` (opt-in): with the Require Signal rule on, a probe 800000 km from the home body has no link and keeps `AttitudeOnly` authority with its Auto attitude, while its Auto burn goes back to Manual; a crewed pod at the same distance keeps full authority; `ForceControllable` gives the probe full authority; with the rule off again the signal is `NotTracked` and the authority full.
+- `control-signal` (opt-in): with the Require Signal rule on, a probe 800000 km above the home body has no link and keeps `AttitudeOnly` authority with its Auto attitude, while its manual engine is shut down; after a forced scope it is back at `AttitudeOnly` and keeps Auto attitude; a crewed pod at the same distance keeps full authority; `ForceControllable` gives the probe full authority; with the rule off again the signal is `NotTracked` and the authority full.
 - `control-reboot` (opt-in): with radiation on, a triggered reboot drops a probe-only vehicle's control for 30 s and its Auto attitude, while a crewed pod with the same probe core keeps both.
 
 The tests build their vehicles from the stock parts `CoreCommandC_Prefab_ProbeCoreSmallA` and `CoreCommandB_Prefab_SmallLanderA` and skip when the loaded content lacks them.
