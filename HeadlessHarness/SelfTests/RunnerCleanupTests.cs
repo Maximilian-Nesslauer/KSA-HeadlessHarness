@@ -17,6 +17,7 @@ public sealed class RunnerCleanupTest : IHarnessTest
     internal static double? SpeedBefore;
     internal static bool RadiationBefore;
     internal static bool LifeSupportBefore;
+    internal static bool RequireSignalBefore;
     internal static bool KfsBefore;
 
     public string Name => "runner-cleanup";
@@ -29,12 +30,14 @@ public sealed class RunnerCleanupTest : IHarnessTest
         SpeedBefore = Universe.SimulationSpeed;
         RadiationBefore = Universe.Rules.Radiation;
         LifeSupportBefore = Universe.Rules.LifeSupport;
+        RequireSignalBefore = Universe.Rules.RequireSignal;
         KfsBefore = KfsPrototype.Enabled;
 
         // With alert true the game also queues a TimedAlert, which the cleanup clears.
         Universe.SetSimulationSpeed(SpeedBefore.Value * 4.0 + 1.0, alert: true);
         Universe.Rules.Radiation = !RadiationBefore;
         Universe.Rules.LifeSupport = !LifeSupportBefore;
+        Universe.Rules.RequireSignal = !RequireSignalBefore;
         PhysicsBubble._forceOffRails = true;
         KfsPrototype.Enabled = !KfsBefore;
         t.Info($"changed speed {SpeedBefore:G6} -> {Universe.SimulationSpeed:G6}, radiation -> {Universe.Rules.Radiation}, " +
@@ -76,6 +79,7 @@ public sealed class RunnerCleanupVerifyTest : IHarnessTest
         t.CheckAbs("simulation speed put back", Universe.SimulationSpeed, speed, 0.0);
         t.Check("radiation rule put back", Universe.Rules.Radiation == RunnerCleanupTest.RadiationBefore);
         t.Check("life support rule put back", Universe.Rules.LifeSupport == RunnerCleanupTest.LifeSupportBefore);
+        t.Check("require signal rule put back", Universe.Rules.RequireSignal == RunnerCleanupTest.RequireSignalBefore);
         t.Check("force off rails off", !PhysicsBubble._forceOffRails);
         t.Check("kFS switch put back", KfsPrototype.Enabled == RunnerCleanupTest.KfsBefore);
         t.Check("pending speed request discarded", InputEvents.SimSpeedBuffer.Count == 0);

@@ -18,7 +18,7 @@ public sealed class SpawnTerrainTest : IHarnessTest
     // 1 (the inner part of the decal), in float arithmetic on a height of a few hundred metres.
     private const double FlatTolerance = 0.02;
 
-    // The weight below which Celestial.GetTerrainHeightFromDirCcf skips a modifier.
+    // The weight below which CelestialTerrain.GetTerrainHeight skips a modifier.
     private const float MinBiomeWeight = 1e-6f;
 
     public string Name => "spawn-terrain";
@@ -137,7 +137,7 @@ public sealed class SpawnTerrainTest : IHarnessTest
         return t.Finish();
     }
 
-    // The biome weight of a modifier as Celestial.GetTerrainHeightFromDirCcf forms it: the control
+    // The biome weight of a modifier as CelestialTerrain.GetTerrainHeight forms it: the control
     // map weights raised to BlendStrength and normalized, summed over the four biome ids of the
     // point that the modifier's BiomeMask holds.
     private static float BiomeWeight(Celestial body, TerrainReference terrain, ModifierReference modifier, double3 dirCcf)
