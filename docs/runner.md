@@ -166,7 +166,7 @@ The runner adds no Harmony patch and no reflection key. It reads and writes thes
 - `TimedAlert.ClearAll`: assumes the alert list is the only state it clears.
 - `PhysicsBubble._forceOffRails` (public static field).
 - `KSA.Kfs.KfsPrototype.Enabled`: assumes the setter only counts the off switches besides storing the value.
-- `Universe.Rules` (`GameRules.Radiation`, `GameRules.LifeSupport`): `HeadlessSession.CaptureRunRules` and `RestoreRunRules`. Re-check that `GameRules` still holds only these two rules.
+- `Universe.Rules` (`GameRules.Radiation`, `GameRules.LifeSupport`, `GameRules.RequireSignal`): `HeadlessSession.CaptureRunRules` and `RestoreRunRules`. Re-check that `GameRules` still holds only these switches besides `Comms`, which the harness does not change.
 - `Universe.GetElapsedTime`, `UniverseTime.Seconds`, `UniverseTime.Nanoseconds`: the start epoch of each test.
 - `VersionInfo.Current.VersionString`, `Constants.DocumentsFolderPath`, `Universe.CurrentSystem`: the results file.
 - `ModLibrary.LocalModsFolderPath`, `ModLibrary.Find(string)`, `Mod.MakeUsing(string, string)`: `HarnessMods`.
