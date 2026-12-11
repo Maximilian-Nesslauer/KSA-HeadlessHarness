@@ -31,7 +31,7 @@ namespace HeadlessHarness.Harness;
 // and clutter needs the renderer. The runner keeps this state between tests, and
 // ProceduralModifiersRenderData.Dispose is skipped for these objects, because they hold no GPU
 // resource for StaticCelestial.Dispose to free.
-public static class HeadlessTerrain
+public static partial class HeadlessTerrain
 {
     // "1" (or "true") keeps the bare heightmap: no body gets the CPU modifier data. Unset, blank, "0"
     // or "false" gives every body its modifiers. Anything else is an infrastructure failure.
@@ -148,6 +148,7 @@ public static class HeadlessTerrain
         }
         if (system == null)
             return;
+        ApplyRunModifierSwitch(system);
         if (!Enabled)
         {
             HarnessLog.Line($"[bringup] terrain modifiers: off ({BareTerrainEnvVar}), every terrain height is the bare heightmap.");

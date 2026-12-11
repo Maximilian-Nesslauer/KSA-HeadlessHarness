@@ -12,13 +12,18 @@ public sealed partial class HeadlessSession
     private static bool? _runRadiation;
     private static bool? _runLifeSupport;
     private static bool? _runRequireSignal;
+    private static CommsRules? _runComms;
 
     internal static void CaptureRunRules()
     {
         _runRadiation = Universe.Rules.Radiation;
         _runLifeSupport = Universe.Rules.LifeSupport;
         _runRequireSignal = Universe.Rules.RequireSignal;
+        _runComms = Universe.Rules.Comms with { };
     }
+
+    // The comms rules the run started with, as the runner restores them after each test.
+    internal static CommsRules? RunComms => _runComms;
 
     internal static (bool Radiation, bool LifeSupport, bool RequireSignal)? RunRules =>
         _runRadiation is bool r && _runLifeSupport is bool l && _runRequireSignal is bool s ? (r, l, s) : null;
@@ -32,8 +37,16 @@ public sealed partial class HeadlessSession
             return false;
         (bool radiation, bool lifeSupport, bool requireSignal) = run;
         GameRules rules = Universe.Rules;
-        if (rules.Radiation == radiation && rules.LifeSupport == lifeSupport && rules.RequireSignal == requireSignal)
+        bool commsChanged = _runComms != null && rules.Comms != _runComms;
+        if (rules.Radiation == radiation && rules.LifeSupport == lifeSupport && rules.RequireSignal == requireSignal && !commsChanged)
             return false;
+        if (commsChanged)
+        {
+            rules.Comms = _runComms! with { };
+            HarnessLog.Line($"[harness] comms rules after {after}: put back to {DescribeComms(rules.Comms)}.");
+            if (rules.Radiation == radiation && rules.LifeSupport == lifeSupport && rules.RequireSignal == requireSignal)
+                return true;
+        }
         if (_rulesRequest is { KeepSettings: true })
         {
             rules.Radiation = radiation;

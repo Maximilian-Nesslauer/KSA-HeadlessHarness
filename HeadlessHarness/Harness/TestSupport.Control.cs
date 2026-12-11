@@ -249,12 +249,14 @@ public static partial class TestSupport
                 Radiation = GameSettings.Current.System.StartRadiation,
                 LifeSupport = GameSettings.Current.System.StartLifeSupport,
                 RequireSignal = GameSettings.Current.System.StartRequireSignal,
+                Comms = HeadlessSession.RunComms ?? CommsRulesLibrary.NewGame,
             };
         return new GameRules
         {
             Radiation = HeadlessSession.RunRadiation,
             LifeSupport = HeadlessSession.RunLifeSupport,
             RequireSignal = HeadlessSession.RunRequireSignal,
+            Comms = HeadlessSession.RunComms ?? CommsRulesLibrary.NewGame,
         };
     }
 
@@ -266,6 +268,7 @@ public static partial class TestSupport
         Universe.Rules.Radiation = run.Radiation;
         Universe.Rules.LifeSupport = run.LifeSupport;
         Universe.Rules.RequireSignal = run.RequireSignal;
+        Universe.Rules.Comms = run.Comms with { };
     }
 
     private sealed class RulesScope : IDisposable
