@@ -36,10 +36,13 @@ public sealed class CommsRulesTest : IHarnessTest
                     return t.Finish();
                 }
 
-                driver.Step(1.0, Steps);
-                t.Check("default rules, no link: attitude only", TestSupport.GetAuthority(probe) == ControlAuthority.AttitudeOnly);
-                CommsSignal explained = TestSupport.ExplainSignal(probe);
-                t.Info($"no link: status {explained.Status}, hops {explained.Hops}, station {explained.Station?.Key ?? "none"}, occluder {explained.Occluder?.Id ?? "none"}");
+                using (TestSupport.UseCommsRules(CommsRulesLibrary.NewGame))
+                {
+                    driver.Step(1.0, Steps);
+                    t.Check("default rules, no link: attitude only", TestSupport.GetAuthority(probe) == ControlAuthority.AttitudeOnly);
+                    CommsSignal explained = TestSupport.ExplainSignal(probe);
+                    t.Info($"no link: status {explained.Status}, hops {explained.Hops}, station {explained.Station?.Key ?? "none"}, occluder {explained.Occluder?.Id ?? "none"}");
+                }
 
                 using (TestSupport.UseCommsRules(CommsRulesLibrary.NewGame with { LossLeaves = SignalLossControl.Full }))
                 {

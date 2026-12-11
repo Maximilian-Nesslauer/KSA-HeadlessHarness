@@ -195,6 +195,9 @@ public static partial class HeadlessTerrain
     // loses it again. Returns true when something was put back.
     internal static bool RestoreRunState(string after)
     {
+        int switched = RestoreRunEnabled();
+        if (switched > 0)
+            HarnessLog.Line($"[harness] {after} left {switched} terrain modifier switch(es) changed; put them back.");
         List<Celestial> restore = new();
         List<Celestial> remove = new();
         lock (Gate)
@@ -220,7 +223,7 @@ public static partial class HeadlessTerrain
         string? error = CheckRunState();
         if (error != null)
             throw new InvalidOperationException($"[HeadlessHarness] after {after} the terrain modifier data is not the run's: {error}");
-        return restore.Count > 0 || remove.Count > 0;
+        return switched > 0 || restore.Count > 0 || remove.Count > 0;
     }
 
     // Null when every body of the loaded system is as the run setting has it: with the modifiers on,

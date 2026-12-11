@@ -86,7 +86,6 @@ public sealed partial class HeadlessSession
         Input.OnApplicationStart();
         GameSettings.OnApplicationStart();
         GameSettings.LoadFromFile();
-        TurnOffWarpStops();
         GameSaves.OnApplicationStart();
         ModLibrary.OnApplicationStart();
         Languages.OnApplicationStart();
@@ -202,10 +201,10 @@ public sealed partial class HeadlessSession
             rules.LifeSupport = GameSettings.Current.System.StartLifeSupport;
             rules.RequireSignal = GameSettings.Current.System.StartRequireSignal;
         }
-        // The comms rules start from the game's new-game default unless the run keeps the loaded
-        // rules and names no comms value, so a save load cannot carry other comms rules into a run.
-        if (!request.KeepSettings || request.Comms.Any)
-            rules.Comms = request.Comms.ApplyTo(CommsRulesLibrary.NewGame);
+        // The comms rules start from the game's new-game default (CommsRulesLibrary.NewGame) in every
+        // mode, because the profile's settings hold no comms rules; so a save load cannot carry other
+        // comms rules into a run.
+        rules.Comms = request.Comms.ApplyTo(CommsRulesLibrary.NewGame);
         HarnessLog.Line($"[bringup] game rules after {after}: radiation={(rules.Radiation ? "on" : "off")}, " +
                         $"life support={(rules.LifeSupport ? "on" : "off")}, " +
                         $"require signal={(rules.RequireSignal ? "on" : "off")}, comms {DescribeComms(rules.Comms)} " +
@@ -225,25 +224,8 @@ public sealed partial class HeadlessSession
         $"(loss leaves {comms.LossLeaves}, line of sight {(comms.LineOfSight ? "on" : "off")}, range x{comms.RangeScale:G4}, " +
         $"stations x{comms.GroundStationScale:G4}, relay power {(comms.RelayPower ? "on" : "off")})";
 
-    // Universe.LoadSystem starts the system with GameSettings.Current.System.StartWarpStop... settings
-    // that stop time warp and set the simulation speed back to 1 when a vehicle runs low on probe
-    // power, loses control, runs low on life support or a kitten gets a near lethal dose
-    // (Vehicle.StopWarpForAlert). A headless run steps with SimDriver and does not warp, but the
-    // reset changes Universe.SimulationSpeed under a test, so every warp stop is off. A test that
-    // needs one sets the field of GameSettings.Current.Simulation itself.
-    private static void TurnOffWarpStops()
-    {
-        GameSettings.SimulationSettings simulation = GameSettings.Current.Simulation;
-        simulation.WarpStopProbePowerLow = false;
-        simulation.WarpStopProbeControlLost = false;
-        simulation.WarpStopLifeSupportLow = false;
-        simulation.WarpStopKittenCondition = false;
-        simulation.WarpStopNearLethalRadiation = false;
-        HarnessLog.Line("[bringup] warp stops for vehicle alerts: off.");
-    }
-
     // The comms rule values a run names in KSA_HEADLESS_RULES. Each is null when the run leaves it at
-    // the game's default (CommsRulesLibrary.NewGame, from Core's CommsRules.xml).
+    // the game's default (CommsRulesLibrary.NewGame, Core's CommsRules.xml unless a mod adds its own).
     private sealed record CommsRequest(SignalLossControl? LossLeaves, bool? LineOfSight, float? RangeScale,
         float? GroundStationScale, bool? RelayPower)
     {

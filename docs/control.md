@@ -31,7 +31,7 @@ Limits: `GetControl`, `Vehicle.NoControlTooltip` and the probe power warning (`U
 | `TestSupport.RestoreRunRules()` | Puts `Universe.Rules` back to the run's choice, for example after `Universe.DeserializeSave` replaced them with those of a save. |
 | `TestSupport.UseCommsRules(comms)` | An `IDisposable` scope that sets `Universe.Rules.Comms` and restores the rules it found. Build the value from the game's default: `CommsRulesLibrary.NewGame with { LossLeaves = SignalLossControl.Full }`. |
 
-The run's comms rules are the game's default (`CommsRulesLibrary.NewGame`) with the values that `KSA_HEADLESS_RULES` names (`lossleaves=`, `los=`, `rangescale=`, `stationscale=`, `relaypower=`). The bring-up applies them after the system load and after every universe load, and the runner puts them back after each test.
+The run's comms rules are the game's new-game default (`CommsRulesLibrary.NewGame`: Core's `CommsRules.xml` unless a mod adds its own) with the values that `KSA_HEADLESS_RULES` names (`lossleaves=`, `los=`, `rangescale=`, `stationscale=`, `relaypower=`). The bring-up applies them after the system load and after every universe load, and the runner puts them back after each test.
 
 ## Comms
 
@@ -88,8 +88,6 @@ The game asks the next step not to pass a time (`Universe.LimitNextStep`) for th
 
 ## Hygiene
 
-The bring-up turns every warp stop for vehicle alerts off (`GameSettings.Current.Simulation.WarpStopProbePowerLow`, `WarpStopProbeControlLost`, `WarpStopLifeSupportLow`, `WarpStopKittenCondition`, `WarpStopNearLethalRadiation`), because `Vehicle.StopWarpForAlert` sets the simulation speed back to 1. A test that needs one sets the field itself.
-
 `TestSupport.ClearAlerts()` empties the static `TimedAlert` list, which only the UI prunes. `TestSupport.ResetSimulationSpeed()` calls `Universe.ResetSimulationSpeed` (stops an auto warp, speed 1); a loss of control and the probe power warning set the speed to 1 as well.
 
 ## Environment variables
@@ -134,7 +132,7 @@ The tests build their vehicles from the stock parts `CoreCommandC_Prefab_ProbeCo
 
 ## Maintenance on game update
 
-- Comms: `GameRules.Comms` (`CommsRules`: `LossLeaves`, `LineOfSight`, `RangeScale`, `GroundStationScale`, `RelayPower`) and `CommsRulesLibrary.NewGame`, the default `Universe.CreateSystem` copies; `Vehicle.Signal` (`CommsSignal`) and `CommsNetwork.Explain`. The warp stop settings of `GameSettings.SimulationSettings` that `Vehicle.StopWarpForAlert` reads.
+- Comms: `GameRules.Comms` (`CommsRules`: `LossLeaves`, `LineOfSight`, `RangeScale`, `GroundStationScale`, `RelayPower`) and `CommsRulesLibrary.NewGame`, the default `Universe.CreateSystem` copies; `Vehicle.Signal` (`CommsSignal`) and `CommsNetwork.Explain`.
 - Patch targets, installed at bring-up by `HeadlessSession.InstallControlPatches`: a postfix on the getter of `Vehicle.Authority` (declared on `Vehicle`; `KittenEva` overrides it), and a prefix on the private `Vehicle.RollUpset` (Harmony injects only `__instance`).
 - Reflection keys, bound on first use: `Vehicle._control` (`VehicleControl`), `Vehicle._upsetRandom` (`Random`), `Vehicle.ReleaseFlightComputer()` and the static `Universe._stepLimitTime` (`UniverseTime`). `control-truth-table` binds all four in the default run.
 - Assumptions: `Vehicle.UpdateControl` reads the `Authority` getter before and after it writes `_control` and `_authority` and releases only on the change to `None`; `IsControllable`, `ControlsLockout`, `InputEvents.BurnUpdateData.Apply` and the flight computer lockouts read `Authority`; `ReleaseFlightComputer` releases only through the input buffer; every reader of `IsControllable` runs on the main thread. `RollUpset` creates its `Random` lazily on a null field and is the only reader. `Universe.ApplyVehicleSolvers` resets `_stepLimitTime` before `UpdatePerFrameData`, and `Universe.GetJobSimStep` clips with `next > limit && limit > previous`. `Avionics.IsRebooting` compares with `Universe.GetElapsedSeconds`. A battery state written into `PartTree.Batteries` between steps is what the next step reads (`ModuleStateful` `StateUpdater.GetNewStates` after `VehicleUpdateData.Prepare`). `GameRules` holds only `Radiation`, `LifeSupport`, `RequireSignal` and `Comms`. The control rule table of `control-truth-table` and the enums `CommandPodCrew`, `ProbeCorePower`, `VehicleControl`.

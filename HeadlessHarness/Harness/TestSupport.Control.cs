@@ -254,14 +254,14 @@ public static partial class TestSupport
                 Radiation = GameSettings.Current.System.StartRadiation,
                 LifeSupport = GameSettings.Current.System.StartLifeSupport,
                 RequireSignal = GameSettings.Current.System.StartRequireSignal,
-                Comms = HeadlessSession.RunComms ?? CommsRulesLibrary.NewGame,
+                Comms = (HeadlessSession.RunComms ?? CommsRulesLibrary.NewGame) with { },
             };
         return new GameRules
         {
             Radiation = HeadlessSession.RunRadiation,
             LifeSupport = HeadlessSession.RunLifeSupport,
             RequireSignal = HeadlessSession.RunRequireSignal,
-            Comms = HeadlessSession.RunComms ?? CommsRulesLibrary.NewGame,
+            Comms = (HeadlessSession.RunComms ?? CommsRulesLibrary.NewGame) with { },
         };
     }
 

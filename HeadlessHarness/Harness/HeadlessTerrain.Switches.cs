@@ -24,6 +24,10 @@ public static partial class HeadlessTerrain
 
     private static MethodInfo? _updateApproxAltitudes;
 
+    // ModifierReference.Enabled of every modifier of the run's terrains as the run set them (after
+    // KSA_HEADLESS_TERRAIN_OFF), so the runner can undo a switch a test left on.
+    private static readonly Dictionary<ModifierReference, bool> RunEnabled = new(ReferenceEqualityComparer.Instance);
+
     // Turns off every modifier of the body's TerrainReference whose type or key is named, until the
     // scope is disposed. The body (and every other body that shares the TerrainReference and holds
     // CPU data of this class) gets its data made again on both ends. Throws ArgumentException when a
@@ -47,7 +51,17 @@ public static partial class HeadlessTerrain
         }
         foreach ((ModifierReference modifier, _) in changed)
             modifier.Enabled = false;
-        Rebuild(terrain);
+        try
+        {
+            Rebuild(terrain);
+        }
+        catch
+        {
+            foreach ((ModifierReference modifier, bool enabled) in changed)
+                modifier.Enabled = enabled;
+            Rebuild(terrain);
+            throw;
+        }
         return new ModifierScope(terrain, changed);
     }
 
@@ -69,14 +83,17 @@ public static partial class HeadlessTerrain
     // CPU data.
     private static void ApplyRunModifierSwitch(CelestialSystem system)
     {
-        string? value = Environment.GetEnvironmentVariable(TerrainOffEnvVar);
-        if (string.IsNullOrWhiteSpace(value))
-            return;
         HashSet<TerrainReference> terrains = new(ReferenceEqualityComparer.Instance);
         for (int i = 0; i < system.Count; i++)
         {
             if (system.GetIndex(i) is Celestial { BodyTemplate.TerrainReference: TerrainReference terrain })
                 terrains.Add(terrain);
+        }
+        string? value = Environment.GetEnvironmentVariable(TerrainOffEnvVar);
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            CaptureRunEnabled(terrains);
+            return;
         }
         List<string> off = new();
         foreach (string name in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -97,14 +114,65 @@ public static partial class HeadlessTerrain
         }
         foreach (TerrainReference terrain in terrains)
             terrain.ProcessModifiers();
+        CaptureRunEnabled(terrains);
         HarnessLog.Line($"[bringup] terrain modifiers off for the run ({TerrainOffEnvVar}): {string.Join(", ", off)}.");
     }
 
-    // A modifier matches by type name (case-insensitive) or by its key.
+    private static void CaptureRunEnabled(IEnumerable<TerrainReference> terrains)
+    {
+        lock (Gate)
+        {
+            RunEnabled.Clear();
+            foreach (TerrainReference terrain in terrains)
+            {
+                foreach (ModifierReference modifier in terrain.ProceduralModifiers.Modifiers)
+                    RunEnabled[modifier] = modifier.Enabled;
+            }
+        }
+    }
+
+    // Puts every modifier switch back to the run's value and makes the data of the affected bodies
+    // again. Returns the number of modifiers it switched back.
+    private static int RestoreRunEnabled()
+    {
+        HashSet<TerrainReference> touched = new(ReferenceEqualityComparer.Instance);
+        int restored = 0;
+        CelestialSystem? system = Universe.CurrentSystem;
+        if (system == null)
+            return 0;
+        lock (Gate)
+        {
+            for (int i = 0; i < system.Count; i++)
+            {
+                if (system.GetIndex(i) is not Celestial { BodyTemplate.TerrainReference: TerrainReference terrain })
+                    continue;
+                foreach (ModifierReference modifier in terrain.ProceduralModifiers.Modifiers)
+                {
+                    if (RunEnabled.TryGetValue(modifier, out bool enabled) && modifier.Enabled != enabled)
+                    {
+                        modifier.Enabled = enabled;
+                        touched.Add(terrain);
+                        restored++;
+                    }
+                }
+            }
+        }
+        foreach (TerrainReference terrain in touched)
+            Rebuild(terrain);
+        return restored;
+    }
+
+    // A modifier matches by type name (case-insensitive, never a number) or by its key.
     private static List<ModifierReference> Match(TerrainReference terrain, string name)
     {
-        bool isType = Enum.TryParse(name, ignoreCase: true, out ProceduralModifiersRenderData.ModifierType type)
-                      && type != ProceduralModifiersRenderData.ModifierType.Num && Enum.IsDefined(type);
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("A terrain modifier name is empty.", nameof(name));
+        string? typeName = Array.Find(Enum.GetNames<ProceduralModifiersRenderData.ModifierType>(),
+            n => n != nameof(ProceduralModifiersRenderData.ModifierType.Num) && string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+        bool isType = typeName != null;
+        ProceduralModifiersRenderData.ModifierType type = isType
+            ? Enum.Parse<ProceduralModifiersRenderData.ModifierType>(typeName!)
+            : default;
         List<ModifierReference> matches = new();
         foreach (ModifierReference modifier in terrain.ProceduralModifiers.Modifiers)
         {
