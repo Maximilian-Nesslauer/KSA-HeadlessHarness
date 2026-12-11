@@ -35,7 +35,7 @@ The run's comms rules are the game's default (`CommsRulesLibrary.NewGame`) with 
 
 ## Comms
 
-With the Require Signal rule on, `CommsNetwork.Update` (run by `Universe.ApplyVehicleSolvers`) solves the links of every vehicle once per step, so these read the state of the last step.
+With the Require Signal rule on, `CommsNetwork.Update` (run by `Universe.ApplyVehicleSolvers`) solves the links of every vehicle once per step, so these read the state of the last step. `Vehicle.UpdateControl` runs before `CommsNetwork.Update` in the same apply, so the authority follows a change of the signal one step later.
 
 | API | What it does |
 | --- | --- |

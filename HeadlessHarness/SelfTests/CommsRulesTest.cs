@@ -57,6 +57,9 @@ public sealed class CommsRulesTest : IHarnessTest
                 using (TestSupport.UseCommsRules(CommsRulesLibrary.NewGame with { RangeScale = 100f, LineOfSight = false }))
                 {
                     bool linked = TestSupport.WaitForSignal(driver, probe, SignalStatus.Connected, 1.0, 10.0);
+                    // Vehicle.UpdateControl runs before CommsNetwork.Update in the same apply, so the
+                    // authority follows the new link one step later.
+                    driver.Step(1.0);
                     CommsSignal signal = TestSupport.GetSignal(probe);
                     t.Info($"range x100: status {signal.Status}, hops {signal.Hops}, station {signal.Station?.Key ?? "none"}");
                     t.Check("range x100 without line of sight: connected with full authority",

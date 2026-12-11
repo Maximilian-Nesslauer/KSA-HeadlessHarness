@@ -16,7 +16,8 @@ public static partial class TestSupport
     public static CommsSignal ExplainSignal(Vehicle vehicle) => CommsNetwork.Explain(vehicle);
 
     // Steps until the vehicle's signal has the given status. Returns false, with a log line, when it
-    // does not within maxSimSeconds.
+    // does not within maxSimSeconds. Universe.ApplyVehicleSolvers runs Vehicle.UpdateControl before
+    // CommsNetwork.Update, so the vehicle's authority follows the new status one step later.
     public static bool WaitForSignal(SimDriver driver, Vehicle vehicle, SignalStatus status, double dt, double maxSimSeconds) =>
         driver.StepUntil(() => vehicle.Signal.Status == status, dt, maxSimSeconds,
             () => $"'{vehicle.Id}' signal {vehicle.Signal.Status}, waited for {status}");
