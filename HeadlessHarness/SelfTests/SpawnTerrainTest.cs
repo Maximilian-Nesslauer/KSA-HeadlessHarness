@@ -142,8 +142,8 @@ public sealed class SpawnTerrainTest : IHarnessTest
     // point that the modifier's BiomeMask holds.
     private static float BiomeWeight(Celestial body, TerrainReference terrain, ModifierReference modifier, double3 dirCcf)
     {
-        int4 ids = body.SampleBiomeIdMap(dirCcf);
-        float4 control = body.SampleBiomeControlMap(dirCcf);
+        int4 ids = body.Terrain.SampleBiomeIdMap(dirCcf);
+        float4 control = body.Terrain.SampleBiomeControlMap(dirCcf);
         float strength = terrain.BiomeMaterials.BlendStrength;
         float r = float.Pow(control.R, strength);
         float g = float.Pow(control.G, strength);

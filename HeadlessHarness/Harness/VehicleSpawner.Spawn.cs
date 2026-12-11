@@ -177,9 +177,12 @@ public static partial class VehicleSpawner
                 vehicle.Parts.SequenceList.SetActiveSequence(data.ActiveSequence);
                 vehicle.Parts.SequenceList.ApplyEnvironments(data.SequenceEnvironments);
                 vehicle.Parts.FuelLinks.ApplySaveData(data.FuelLinks, data.RootPartInstance);
+                // Every save load of the game repairs resource groups that collapsed into one stage
+                // (Vehicle.DeserializeSave, UncompressedVehicleSave), so a save restores the same way here.
+                vehicle.Parts.ResourceGroupList.RepairCollapsedStages();
                 // VehicleTemplate.CreateInto has no mission; this restores it as
                 // PartTree.Deserialize(PartTreeData) does.
-                vehicle.Parts.Mission = data.Mission?.Clone();
+                vehicle.Parts.VehicleMission = data.VehicleMission?.Clone();
             }
             parent.Children.Add(vehicle);
 

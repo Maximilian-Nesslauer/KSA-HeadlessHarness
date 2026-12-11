@@ -179,7 +179,7 @@ public sealed class ControlHelpersTest : IHarnessTest
 
     private bool CheckMission(Vehicle probe, SimDriver driver)
     {
-        MissionPlan plan = new MissionPlan { Custom = true, CustomLength = new UniverseTime(3600.0) };
+        VehicleMissionPlan plan = new VehicleMissionPlan { Custom = true, CustomLength = new UniverseTime(3600.0) };
         TestSupport.SetMission(probe, plan);
         driver.Step(1.0);
         bool ok = Check("mission kept across a step", ReferenceEquals(TestSupport.GetMission(probe), plan));

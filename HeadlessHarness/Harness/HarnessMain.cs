@@ -214,6 +214,7 @@ internal static partial class HarnessMain
         HarnessResults.SystemId = Universe.CurrentSystem?.Id;
         HarnessResults.Radiation = Universe.Rules.Radiation;
         HarnessResults.LifeSupport = Universe.Rules.LifeSupport;
+        HarnessResults.RequireSignal = Universe.Rules.RequireSignal;
         HarnessResults.TerrainModifiers = HeadlessTerrain.Enabled;
 
         try

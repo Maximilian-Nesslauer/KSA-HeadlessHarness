@@ -193,14 +193,17 @@ public sealed partial class HeadlessSession
         {
             rules.Radiation = request.Radiation;
             rules.LifeSupport = request.LifeSupport;
+            rules.RequireSignal = request.RequireSignal;
         }
         else
         {
             rules.Radiation = GameSettings.Current.System.StartRadiation;
             rules.LifeSupport = GameSettings.Current.System.StartLifeSupport;
+            rules.RequireSignal = GameSettings.Current.System.StartRequireSignal;
         }
         HarnessLog.Line($"[bringup] game rules after {after}: radiation={(rules.Radiation ? "on" : "off")}, " +
-                        $"life support={(rules.LifeSupport ? "on" : "off")} " +
+                        $"life support={(rules.LifeSupport ? "on" : "off")}, " +
+                        $"require signal={(rules.RequireSignal ? "on" : "off")} " +
                         $"({(request.KeepSettings ? "kept as loaded" : $"set by {RulesEnvVar}")}).");
     }
 
@@ -212,15 +215,15 @@ public sealed partial class HeadlessSession
         return false;
     }
 
-    private sealed record RulesRequest(bool KeepSettings, bool Radiation, bool LifeSupport)
+    private sealed record RulesRequest(bool KeepSettings, bool Radiation, bool LifeSupport, bool RequireSignal)
     {
-        public static readonly RulesRequest AllOff = new(false, false, false);
+        public static readonly RulesRequest AllOff = new(false, false, false, false);
 
         public static RulesRequest Parse(string? value)
         {
             if (string.IsNullOrWhiteSpace(value))
                 return AllOff;
-            bool keep = false, radiation = false, lifeSupport = false;
+            bool keep = false, radiation = false, lifeSupport = false, signal = false;
             foreach (string token in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 switch (token.ToLowerInvariant())
@@ -228,16 +231,17 @@ public sealed partial class HeadlessSession
                     case "settings": keep = true; break;
                     case "radiation": radiation = true; break;
                     case "lifesupport": lifeSupport = true; break;
+                    case "signal": signal = true; break;
                     default:
                         throw new InvalidOperationException(
                             $"[HeadlessHarness] {RulesEnvVar} names unknown rule '{token}'. " +
-                            "Known: radiation, lifesupport, settings.");
+                            "Known: radiation, lifesupport, signal, settings.");
                 }
             }
-            if (keep && (radiation || lifeSupport))
+            if (keep && (radiation || lifeSupport || signal))
                 throw new InvalidOperationException(
                     $"[HeadlessHarness] {RulesEnvVar}: 'settings' keeps the profile's rules and cannot be combined with a rule name.");
-            return new RulesRequest(keep, radiation, lifeSupport);
+            return new RulesRequest(keep, radiation, lifeSupport, signal);
         }
     }
 

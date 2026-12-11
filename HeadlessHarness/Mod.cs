@@ -11,7 +11,7 @@ namespace HeadlessHarness;
 [StarMapMod]
 public sealed class Mod
 {
-    private const string TestedGameVersion = "v2026.11.25.5949";
+    private const string TestedGameVersion = "v2026.12.7.6067";
 
     [StarMapBeforeMain]
     public void OnBeforeMain()

@@ -44,6 +44,7 @@ internal static class HarnessResults
     public static string? RulesRequest { get; set; }
     public static bool? Radiation { get; set; }
     public static bool? LifeSupport { get; set; }
+    public static bool? RequireSignal { get; set; }
     public static bool? TerrainModifiers { get; set; }
     public static string? Seed { get; set; }
     public static string? Params { get; set; }
@@ -289,6 +290,7 @@ internal static class HarnessResults
             WriteNullable(w, "request", RulesRequest);
             WriteNullable(w, "radiation", Radiation);
             WriteNullable(w, "lifeSupport", LifeSupport);
+            WriteNullable(w, "requireSignal", RequireSignal);
             w.WriteEndObject();
             WriteNullable(w, "terrainModifiers", TerrainModifiers);
             WriteNullable(w, "seed", Seed);

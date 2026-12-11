@@ -11,20 +11,24 @@ namespace HeadlessHarness.Harness;
 // The procedural terrain modifiers of the bodies (craters, noise, erosion, tiling detail and the
 // flat decals of the launch sites), evaluated on the CPU without a renderer.
 //
-// Celestial.GetTerrainHeightFromDirCcf applies the modifiers only for
-// i < Astronomical.TerrainModifiersRenderData.NumModifiers, and only Astronomical.SetupModifierRenderData
+// CelestialTerrain.GetTerrainHeight applies the modifiers only for
+// i < CelestialTerrain.ModifiersRenderData.NumModifiers, and only CelestialTerrain.SetupModifierRenderData
 // makes that object (from Universe.SetupRenderData, and from Vehicle.GetSituationState when it is
-// null). Its constructor, ProceduralModifiersRenderData(Renderer, TerrainReference), makes the Vulkan
-// texture of the curve table (CreateCurveLut), so without a renderer the property stays null and every
-// terrain height is the bare heightmap. The pad pose of ConstraintSim.ResolveLaunchPads, the terrain
-// colliders and Vehicle.GetInitialKinematicStateForLocation then use the wrong ground.
+// null). It calls the constructor ProceduralModifiersRenderData(Renderer, TerrainReference), which
+// makes the Vulkan texture of the curve table (CreateCurveLut), so without a renderer the property
+// stays null and every terrain height is the bare heightmap. The pad pose of
+// ConstraintSim.ResolveLaunchPads, the terrain colliders and Vehicle.GetInitialKinematicStateForLocation
+// then use the wrong ground.
 //
 // The CPU path reads only NumModifiers, ModifierCurveData and LutTextureSize of that object
-// (Celestial.GetTerrainHeightFromDirCcf, and the Evaluate methods of the modifiers through
+// (CelestialTerrain.GetTerrainHeight, and the Evaluate methods of the modifiers through
 // ProceduralModifiersRenderData.EvaluateLutGrad); the readers of the textures and image views are
-// all renderers. So each body with a TerrainReference gets an object made without its constructor
-// and filled as ProceduralModifiersRenderData.SetupCelestialTerrainMods fills it, without the GPU
-// textures and the upload. The runner keeps this state between tests, and
+// all renderers. The game has a CPU-only constructor for this, the internal
+// ProceduralModifiersRenderData(TerrainReference), which fills the curve table through
+// SetupCelestialTerrainMods without a texture or an upload, and each body with a TerrainReference
+// gets an object made by it. SetupModifierRenderData also calls CelestialTerrain.UpdateApproxTerrainAltitudes,
+// which this leaves out: only the ground clutter reads MinTerrainHeightApprox and MaxTerrainHeightApprox,
+// and clutter needs the renderer. The runner keeps this state between tests, and
 // ProceduralModifiersRenderData.Dispose is skipped for these objects, because they hold no GPU
 // resource for StaticCelestial.Dispose to free.
 public static class HeadlessTerrain
@@ -32,12 +36,6 @@ public static class HeadlessTerrain
     // "1" (or "true") keeps the bare heightmap: no body gets the CPU modifier data. Unset, blank, "0"
     // or "false" gives every body its modifiers. Anything else is an infrastructure failure.
     public const string BareTerrainEnvVar = "KSA_HEADLESS_BARE_TERRAIN";
-
-    // ProceduralModifiersRenderData.CreateCurveLutInternal: 128 rows of R16G16 half floats (4 bytes
-    // a texel), four columns a modifier (NUM_FLOAT_CURVES).
-    private const int CurveRows = ProceduralModifiersRenderData.LUT_RESOLUTION;
-    private const int BytesPerTexel = ProceduralModifiersRenderData.LUT_BPP;
-    private const int ColumnsPerModifier = ProceduralModifiersRenderData.NUM_FLOAT_CURVES;
 
     // The test thread installs and releases between solver steps, but the Dispose prefix runs on
     // whichever thread disposes a body, so the shared state is locked.
@@ -58,9 +56,7 @@ public static class HeadlessTerrain
     private static readonly HashSet<Celestial> LeftBare = new(ReferenceEqualityComparer.Instance);
 
     private static MethodInfo? _setter;
-    private static FieldInfo? _curveDataField;
-    private static FieldInfo? _renderParamsField;
-    private static FieldInfo? _terrainReferenceField;
+    private static ConstructorInfo? _cpuConstructor;
 
     private static bool? _enabled;
 
@@ -88,47 +84,14 @@ public static class HeadlessTerrain
             return $"{body.Id} has no terrain reference, so it has no terrain modifier";
         BindMembers();
 
-        // The count and the order of the game: NumModifiers comes from
-        // ProceduralModifiersRenderData.UpdateModifierCount, the curves and the render parameters
-        // from the sorted TerrainReference.TerrainModifiers.
-        int count = terrain.ProceduralModifiers.ModifierCount;
-        List<ModifierReference> modifiers = terrain.TerrainModifiers;
-        int width = count == 0 ? ColumnsPerModifier : count * ColumnsPerModifier;
-        byte[] curves = new byte[width * CurveRows * BytesPerTexel];
-        // ProceduralModifiersRenderData.ClearLut, the two other bytes of each texel stay 0.
-        for (int i = 0; i < curves.Length; i += BytesPerTexel)
-        {
-            curves[i] = byte.MaxValue;
-            curves[i + 1] = byte.MaxValue;
-        }
-
-        List<ProceduralModifiersRenderData.ModifierRenderParams> renderParams = new(modifiers.Count);
-        int textureIndex = 0;
-        for (int i = 0; i < modifiers.Count; i++)
-        {
-            ModifierReference modifier = modifiers[i];
-            renderParams.Add(modifier.ToRenderData(i, textureIndex));
-            List<CubicHermiteSpline> modifierCurves = modifier.Curves;
-            for (int j = 0; j < modifierCurves.Count; j++)
-                modifierCurves[j].WriteValuesToByteArray(curves, ProceduralModifiersRenderData.LutFormat,
-                    i * ColumnsPerModifier + j, count * ColumnsPerModifier);
-            if ((modifier.Requirements & ProceduralModifiersRenderData.ModifierRequirements.Texture) != 0)
-                textureIndex += modifier.TextureReferences?.Count ?? 0;
-        }
-
-        var data = (ProceduralModifiersRenderData)RuntimeHelpers.GetUninitializedObject(typeof(ProceduralModifiersRenderData));
-        data.NumModifiers = count;
-        data.LutTextureSize = new int2(width, CurveRows);
-        _curveDataField!.SetValue(data, curves);
-        _renderParamsField!.SetValue(data, renderParams);
-        _terrainReferenceField?.SetValue(data, terrain);
+        var data = (ProceduralModifiersRenderData)_cpuConstructor!.Invoke(new object[] { terrain });
         lock (Gate)
         {
             Made.AddOrUpdate(data, MadeMark);
-            _setter!.Invoke(body, new object?[] { data });
+            _setter!.Invoke(body.Terrain, new object?[] { data });
             Installed[body] = data;
         }
-        return $"{body.Id}: {count} modifiers, curve table {width} x {CurveRows}";
+        return $"{body.Id}: {data.NumModifiers} modifiers, curve table {data.LutTextureSize.X} x {data.LutTextureSize.Y}";
     }
 
     // Puts the null back on a body that holds the data of Install. Returns false when it held none.
@@ -140,7 +103,7 @@ public static class HeadlessTerrain
                 return false;
             if (!ReferenceEquals(body.TerrainModifiersRenderData, data))
                 return false;
-            _setter!.Invoke(body, new object?[] { null });
+            _setter!.Invoke(body.Terrain, new object?[] { null });
             return true;
         }
     }
@@ -322,23 +285,19 @@ public static class HeadlessTerrain
         }
     }
 
-    // The private setter of Astronomical.TerrainModifiersRenderData and the readonly fields of
-    // ProceduralModifiersRenderData. _terrainReference is optional: only UpdateModifierCount and
-    // SetupCelestialTerrainMods read it, and no CPU path calls them.
+    // The private setter of CelestialTerrain.ModifiersRenderData and the internal CPU-only
+    // constructor ProceduralModifiersRenderData(TerrainReference).
     private static void BindMembers()
     {
         if (_setter != null)
             return;
-        MethodInfo? setter = typeof(Astronomical).GetProperty(nameof(Astronomical.TerrainModifiersRenderData))?.GetSetMethod(nonPublic: true);
-        FieldInfo? curveData = typeof(ProceduralModifiersRenderData).GetField(nameof(ProceduralModifiersRenderData.ModifierCurveData));
-        FieldInfo? renderParams = typeof(ProceduralModifiersRenderData).GetField(nameof(ProceduralModifiersRenderData.ModifierRenderData));
-        if (setter == null || curveData == null || renderParams == null)
+        MethodInfo? setter = typeof(CelestialTerrain).GetProperty(nameof(CelestialTerrain.ModifiersRenderData))?.GetSetMethod(nonPublic: true);
+        ConstructorInfo? constructor = AccessTools.Constructor(typeof(ProceduralModifiersRenderData), new[] { typeof(TerrainReference) });
+        if (setter == null || constructor == null)
             throw new MissingMemberException(
-                "Astronomical.TerrainModifiersRenderData (private setter), ProceduralModifiersRenderData.ModifierCurveData or " +
-                $"ProceduralModifiersRenderData.ModifierRenderData not found - game version may have changed. {BareTerrainEnvVar}=1 runs without the terrain modifiers.");
-        _curveDataField = curveData;
-        _renderParamsField = renderParams;
-        _terrainReferenceField = typeof(ProceduralModifiersRenderData).GetField("_terrainReference", BindingFlags.Instance | BindingFlags.NonPublic);
+                "CelestialTerrain.ModifiersRenderData (private setter) or ProceduralModifiersRenderData(TerrainReference) " +
+                $"not found - game version may have changed. {BareTerrainEnvVar}=1 runs without the terrain modifiers.");
+        _cpuConstructor = constructor;
         _setter = setter;
     }
 }
