@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Globalization;
+using System.Xml.Linq;
 using HeadlessHarness.Core;
 using HeadlessHarness.Harness;
 using KSA;
@@ -31,6 +32,7 @@ public sealed class SaveUniverseRoundTripTest : IHarnessTest
         double simulationSpeed = Universe.SimulationSpeed;
         bool radiation = Universe.Rules.Radiation;
         bool lifeSupport = Universe.Rules.LifeSupport;
+        bool requireSignal = Universe.Rules.RequireSignal;
         string? controlledId = Program.ControlledVehicle?.Id;
         bool ok = true;
         try
@@ -49,8 +51,16 @@ public sealed class SaveUniverseRoundTripTest : IHarnessTest
             UniverseData data = SaveRoundTrip.ReadUniverse(xml);
             // The save names the opposite of the rules in force, the way a player's save made with
             // other settings would.
-            data.Rules = new GameRules { Radiation = !Universe.Rules.Radiation, LifeSupport = !Universe.Rules.LifeSupport };
-            string expectedXml = xml;
+            data.Rules = new GameRules
+            {
+                Radiation = !Universe.Rules.Radiation,
+                LifeSupport = !Universe.Rules.LifeSupport,
+                RequireSignal = !Universe.Rules.RequireSignal,
+            };
+            string expectedXml = WithoutDoseRoundedToZero(xml, out int lostDoses);
+            if (lostDoses > 0)
+                HarnessLog.Line($"[{Name}] {lostDoses} kitten dose(s) were saved as 0 Sv although they were above 0; " +
+                                "the load reads them as 0, so the second save leaves them out (game rounding, not a harness defect).");
             SaveRoundTrip.LoadUniverse(data);
 
             if (!ReferenceEquals(Universe.CurrentSystem, system))
@@ -83,6 +93,7 @@ public sealed class SaveUniverseRoundTripTest : IHarnessTest
             PhysicsBubble._forceOffRails = forceOffRails;
             Universe.Rules.Radiation = radiation;
             Universe.Rules.LifeSupport = lifeSupport;
+            Universe.Rules.RequireSignal = requireSignal;
             Universe.SetSimulationSpeed(simulationSpeed, alert: false);
             TestSupport.DespawnNewVehicles(system, preexisting);
             Program.ControlledVehicle = controlledId != null ? system.Get(controlledId) as Vehicle : null;
@@ -159,11 +170,45 @@ public sealed class SaveUniverseRoundTripTest : IHarnessTest
     {
         GameRules requested = TestSupport.GetRunRules();
         GameRules rules = Universe.Rules;
-        bool ok = rules.Radiation == requested.Radiation && rules.LifeSupport == requested.LifeSupport;
-        HarnessLog.Line($"[{Name}] rules after the load: radiation={rules.Radiation}, life support={rules.LifeSupport} " +
-                        $"(run asks for {requested.Radiation}/{requested.LifeSupport}) => {TestSupport.Verdict(ok)}");
+        bool ok = rules.Radiation == requested.Radiation && rules.LifeSupport == requested.LifeSupport &&
+                  rules.RequireSignal == requested.RequireSignal;
+        HarnessLog.Line($"[{Name}] rules after the load: radiation={rules.Radiation}, life support={rules.LifeSupport}, " +
+                        $"require signal={rules.RequireSignal} (run asks for {requested.Radiation}/{requested.LifeSupport}/" +
+                        $"{requested.RequireSignal}) => {TestSupport.Verdict(ok)}");
         return ok;
     }
+
+    // KittenRosterEntryData writes AcuteDose, LifetimeDose and AcuteDoseTime only for a dose above 0
+    // (ShouldSerializeAcuteDoseData and its siblings), and the save writes every number with four
+    // decimals, so a dose below 0.00005 Sv is saved as Sv="0". The load reads 0, and the next save
+    // leaves the elements out. A kitten gets such a dose from any earlier step with the radiation
+    // rule on. The expected XML drops these elements, so the comparison checks the load path and
+    // not this rounding of the game.
+    private static string WithoutDoseRoundedToZero(string xml, out int lost)
+    {
+        lost = 0;
+        XDocument document = XDocument.Parse(xml, LoadOptions.PreserveWhitespace);
+        foreach (XElement kitten in document.Descendants("Kitten").ToList())
+        {
+            XElement? acute = kitten.Element("AcuteDose");
+            if (IsZeroDose(acute))
+            {
+                acute!.Remove();
+                kitten.Element("AcuteDoseTime")?.Remove();
+                lost++;
+            }
+            XElement? lifetime = kitten.Element("LifetimeDose");
+            if (IsZeroDose(lifetime))
+            {
+                lifetime!.Remove();
+                lost++;
+            }
+        }
+        return lost == 0 ? xml : document.Declaration + document.ToString(SaveOptions.DisableFormatting);
+    }
+
+    private static bool IsZeroDose(XElement? dose) =>
+        dose != null && dose.Attributes().All(a => a.Value == "0") && dose.HasAttributes;
 
     private void WriteNextToLog(string suffix, string text)
     {
