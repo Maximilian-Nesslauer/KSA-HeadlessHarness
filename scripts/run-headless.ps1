@@ -30,8 +30,8 @@
 #                An id that no enabled mod defines fails the run with exit 2. Without -ContentMods only
 #                the Core systems can be selected.
 #   -Rules       optional game rules to turn on (KSA_HEADLESS_RULES), comma-separated: radiation,
-#                lifesupport, or settings to keep the rules of the profile's settings file. Empty turns
-#                every rule off, so a run does not depend on the profile and has no random avionics upsets.
+#                lifesupport, signal (Require Signal), or settings to keep the rules of the profile's settings file. Empty turns
+#                every rule off, so a run does not depend on the profile, has no random avionics upsets and needs no comms link.
 #   -ContentMods optional mod ids (separated by ',' or ';') the minimal manifest enables after Core and
 #                HeadlessHarness, for content mods (parts, systems) the tests load. Each must be a folder in
 #                the profile's mods folder (after -Deploy), or the run fails with exit 2.

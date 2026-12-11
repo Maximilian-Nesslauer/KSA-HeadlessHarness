@@ -2,6 +2,8 @@
 
 Since KSA 2026.11.16.5901 a vehicle can lose control. After every solver apply, `Vehicle.UpdateControl` computes `Vehicle.ComputeControl(pod crew, probe core power)`: a command pod with an able kitten or a powered probe core gives control, anything else gives one of the `VehicleControl` reasons (`NoCrew`, `CrewIncapacitated`, `ProbeCoreUnpowered`, `ProbeCoreOff`, `ProbeCoreFailed`, `ProbeCoreStormStandby`, `ProbeCoreRebooting`). On the step a vehicle loses control, `Vehicle.ReleaseFlightComputer` queues its Auto attitude and burn modes back to Manual through `InputEvents.FlightComputerInputBuffer`, which the next `SimDriver.Step` drains at its top. Nothing on the solver path reads `IsControllable`, so the manual throttle stays, and a test that writes `BurnMode = Auto` after the loss keeps flying.
 
+Since KSA 2026.12.7.6067 control also has an authority. `Vehicle.UpdateControl` computes `Vehicle.ComputeAuthority(control, pod crew, signal, Rules.RequireSignal, Rules.Comms.LossLeaves)`: with the Require Signal rule on, a vehicle without able crew and without a comms link to a ground station keeps only `AttitudeOnly` (the default `SignalLossControl`) or `UploadedBurnsOnly` authority, and `Vehicle.HoldWithoutSignal` acts unless the first executable burn was uploaded with a link: it sets an Auto burn back to Manual, shuts a manual engine down and moves an Auto attitude with a track target to its attitude frame. `Vehicle.IsControllable` is `Authority == ControlAuthority.Full`. The harness turns the rule off by default (`KSA_HEADLESS_RULES` token `signal` turns it on), so `CommsNetwork.Update` stops tracking and every vehicle with control has full authority.
+
 The helpers below live in `TestSupport` (`HeadlessHarness/Harness/TestSupport.Control.cs`) and `SimDriver` (`SimDriver.StepLimit.cs`).
 
 ## Control
@@ -10,21 +12,37 @@ The helpers below live in `TestSupport` (`HeadlessHarness/Harness/TestSupport.Co
 | --- | --- |
 | `TestSupport.GetControl(vehicle)` | The game's own verdict from the last `UpdateControl` (private `Vehicle._control`). Reads `Controllable` before the first step. |
 | `TestSupport.IsControllable(vehicle)` | `vehicle.IsControllable`, including a forced answer. |
+| `TestSupport.GetAuthority(vehicle)` | `vehicle.Authority` (`Full`, `AttitudeOnly`, `UploadedBurnsOnly` or `None`), including a forced answer. |
+| `TestSupport.GetSignalStatus(vehicle)` | `vehicle.Signal.Status`: `NotTracked` while the rule is off, else the link state of the last comms solve. |
 | `TestSupport.PredictControl(vehicle)` | Predicts the verdict of the next step without side effects: pod crew per habitat zone, probe core power (switch, charge, failed or rebooting avionics), then `Vehicle.ComputeControl`. Returns a `ControlExpectation` with `Expected`, `Predicted`, `Pod`, `Probe` and `Reason`. A storm standby is not predicted. |
 | `TestSupport.EnsureControllable(vehicle)` | Seats crew in every free seat (`VehicleSpawner.SeatRandomCrew`), refills every battery, and returns `PredictControl` with `CrewSeated` and `BatteriesRefilled`. It does not step. |
-| `TestSupport.ForceControllable(params Vehicle[])` | An `IDisposable` scope in which `Vehicle.IsControllable` answers true for these vehicles only. Scopes nest per vehicle. |
+| `TestSupport.ForceControllable(params Vehicle[])` | An `IDisposable` scope in which `Vehicle.Authority` answers `Full` (so `IsControllable` true) for these vehicles only. Scopes nest per vehicle. |
 
-`ForceControllable` is a postfix on the `Vehicle.IsControllable` getter. `UpdateControl` reads that getter before and after it recomputes control, so a forced vehicle never sees the transition and is never released; its Auto modes stay, and the loss alert and the simulation speed reset of that transition do not happen. On dispose, a vehicle that the game holds uncontrollable gets the release once (`Vehicle.ReleaseFlightComputer`), as on the step it would have lost control, so its Auto modes go to Manual at the next step.
+`ForceControllable` is a postfix on the `Vehicle.Authority` getter. `UpdateControl` reads that getter before and after it recomputes control, so a forced vehicle never sees the transition and is never released, and with full authority `Vehicle.UpdateSignalControl` does not hold its burns for a missing signal; its Auto modes stay, and the loss alert and the simulation speed reset of that transition do not happen. On dispose, a vehicle that the game holds uncontrollable gets the release once (`Vehicle.ReleaseFlightComputer`), as on the step it would have lost control, so its Auto modes go to Manual at the next step.
 
-Limits: `GetControl`, `Vehicle.NoControlTooltip` and the probe power warning (`UpdateProbePowerWarning`) still see the real state. A `KittenEva` overrides `IsControllable` and is refused with an `ArgumentException`. The debug flag `Vehicle._overrideIsControllable` is not used: it is global and also changes `HasControlModule`, which `SolidRocket` and `PartFailure` read.
+Limits: `GetControl`, `Vehicle.NoControlTooltip` and the probe power warning (`UpdateProbePowerWarning`) still see the real state. A `KittenEva` overrides `Authority` and is refused with an `ArgumentException`. The debug flag `Vehicle._overrideIsControllable` is not used: it is global and also changes `HasControlModule`, which `SolidRocket` and `PartFailure` read.
 
 ## Game rules
 
 | API | What it does |
 | --- | --- |
-| `TestSupport.UseRules(radiation: null, lifeSupport: null)` | An `IDisposable` scope that sets the named rules on `Universe.Rules` and restores the values it found. Every game check reads the rules per call, so a change takes effect at the next step. |
+| `TestSupport.UseRules(radiation: null, lifeSupport: null, requireSignal: null)` | An `IDisposable` scope that sets the named rules on `Universe.Rules` and restores the values it found. Every game check reads the rules per call, so a change takes effect at the next step. |
 | `TestSupport.GetRunRules()` | The rules this run chose with `KSA_HEADLESS_RULES` (with `settings`: the start rules of the profile's settings file). |
 | `TestSupport.RestoreRunRules()` | Puts `Universe.Rules` back to the run's choice, for example after `Universe.DeserializeSave` replaced them with those of a save. |
+| `TestSupport.UseCommsRules(comms)` | An `IDisposable` scope that sets `Universe.Rules.Comms` and restores the rules it found. Build the value from the game's default: `CommsRulesLibrary.NewGame with { LossLeaves = SignalLossControl.Full }`. |
+
+The run's comms rules are the game's new-game default (`CommsRulesLibrary.NewGame`: Core's `CommsRules.xml` unless a mod adds its own) with the values that `KSA_HEADLESS_RULES` names (`lossleaves=`, `los=`, `rangescale=`, `stationscale=`, `relaypower=`). The bring-up applies them after the system load and after every universe load, and the runner puts them back after each test.
+
+## Comms
+
+With the Require Signal rule on, `CommsNetwork.Update` (run by `Universe.ApplyVehicleSolvers`) solves the links of every vehicle once per step, so these read the state of the last step. `Vehicle.UpdateControl` runs before `CommsNetwork.Update` in the same apply, so the authority follows a change of the signal one step later.
+
+| API | What it does |
+| --- | --- |
+| `TestSupport.GetSignalStatus(vehicle)` | `vehicle.Signal.Status`. |
+| `TestSupport.GetSignal(vehicle)` | The whole `CommsSignal`: status, the vehicle it relays through (`Via`), the ground station it ends at (`Station`), the body that blocks it (`Occluder`) and `Hops`. |
+| `TestSupport.ExplainSignal(vehicle)` | `CommsNetwork.Explain`: for a lost link, the reason the game shows (occluder or out of range). |
+| `TestSupport.WaitForSignal(driver, vehicle, status, dt, maxSimSeconds)` | Steps until the signal has the status; false with a log line when it does not. |
 
 ## Probe power
 
@@ -56,7 +74,7 @@ The radiation rule rolls avionics upsets in the private `Vehicle.RollUpset` from
 
 ## Missions
 
-`TestSupport.SetMission(vehicle, plan)` and `GetMission(vehicle)` set and read `PartTree.Mission`, which `Vehicle.UpdatePerFrameData` records progress on (`MissionProgress.Record`) and the life support forecast plans supplies with. The plan is stored as given; null removes it.
+`TestSupport.SetMission(vehicle, plan)` and `GetMission(vehicle)` set and read `PartTree.VehicleMission` (a `VehicleMissionPlan`), which the arrival tracking of the system records progress for (`ArrivalService.Update`, called by `CelestialSystem.UpdatePerFrameData`), and the life support forecast plans supplies with. The plan is stored as given; null removes it.
 
 ## Step limits
 
@@ -106,13 +124,16 @@ using (TestSupport.ForceControllable(vehicle))
 - `control-force` (default): an uncrewed pod stays controllable and on Auto attitude while forced and is released on dispose; a free one is released at once.
 - `control-helpers` (default): the rules scope, battery writes before and between steps, the forecast, the power switch, failed avionics and a reboot, the prediction of `EnsureControllable`, seeded upsets, missions and the hygiene helpers.
 - `control-probe-power` (opt-in): a probe-only vehicle runs its battery flat in 1 s steps; the loss lands within 5 s of `PowerForecast.Remaining`, the Auto modes go to Manual one step later, the manual throttle stays. Then 600 s steps with `ClipToGameStepLimit` find the loss within 5 s as well.
+- `comms-rules` (opt-in): with the rule on and no link, `lossleaves` Full keeps full authority and NoControl leaves uploaded burns only; a range scale of 100 without the line of sight check gives the probe a link; the scopes put the rules back.
+- `control-signal` (opt-in): with the Require Signal rule on, a probe 800000 km above the home body has no link and keeps `AttitudeOnly` authority with its Auto attitude, while its manual engine is shut down; after a forced scope it is back at `AttitudeOnly` and keeps Auto attitude; a crewed pod at the same distance keeps full authority; `ForceControllable` gives the probe full authority; with the rule off again the signal is `NotTracked` and the authority full.
 - `control-reboot` (opt-in): with radiation on, a triggered reboot drops a probe-only vehicle's control for 30 s and its Auto attitude, while a crewed pod with the same probe core keeps both.
 
 The tests build their vehicles from the stock parts `CoreCommandC_Prefab_ProbeCoreSmallA` and `CoreCommandB_Prefab_SmallLanderA` and skip when the loaded content lacks them.
 
 ## Maintenance on game update
 
-- Patch targets, installed at bring-up by `HeadlessSession.InstallControlPatches`: a postfix on the getter of `Vehicle.IsControllable` (declared on `Vehicle`; `KittenEva` overrides it), and a prefix on the private `Vehicle.RollUpset` (Harmony injects only `__instance`).
+- Comms: `GameRules.Comms` (`CommsRules`: `LossLeaves`, `LineOfSight`, `RangeScale`, `GroundStationScale`, `RelayPower`) and `CommsRulesLibrary.NewGame`, the default `Universe.CreateSystem` copies; `Vehicle.Signal` (`CommsSignal`) and `CommsNetwork.Explain`.
+- Patch targets, installed at bring-up by `HeadlessSession.InstallControlPatches`: a postfix on the getter of `Vehicle.Authority` (declared on `Vehicle`; `KittenEva` overrides it), and a prefix on the private `Vehicle.RollUpset` (Harmony injects only `__instance`).
 - Reflection keys, bound on first use: `Vehicle._control` (`VehicleControl`), `Vehicle._upsetRandom` (`Random`), `Vehicle.ReleaseFlightComputer()` and the static `Universe._stepLimitTime` (`UniverseTime`). `control-truth-table` binds all four in the default run.
-- Assumptions: `Vehicle.UpdateControl` reads the `IsControllable` getter before and after it writes `_control` and releases only on that transition; `ReleaseFlightComputer` releases only through the input buffer; every reader of `IsControllable` runs on the main thread. `RollUpset` creates its `Random` lazily on a null field and is the only reader. `Universe.ApplyVehicleSolvers` resets `_stepLimitTime` before `UpdatePerFrameData`, and `Universe.GetJobSimStep` clips with `next > limit && limit > previous`. `Avionics.IsRebooting` compares with `Universe.GetElapsedSeconds`. A battery state written into `PartTree.Batteries` between steps is what the next step reads (`ModuleStateful` `StateUpdater.GetNewStates` after `VehicleUpdateData.Prepare`). `GameRules` holds only `Radiation` and `LifeSupport`. The control rule table of `control-truth-table` and the enums `CommandPodCrew`, `ProbeCorePower`, `VehicleControl`.
+- Assumptions: `Vehicle.UpdateControl` reads the `Authority` getter before and after it writes `_control` and `_authority` and releases only on the change to `None`; `IsControllable`, `ControlsLockout`, `InputEvents.BurnUpdateData.Apply` and the flight computer lockouts read `Authority`; `ReleaseFlightComputer` releases only through the input buffer; every reader of `IsControllable` runs on the main thread. `RollUpset` creates its `Random` lazily on a null field and is the only reader. `Universe.ApplyVehicleSolvers` resets `_stepLimitTime` before `UpdatePerFrameData`, and `Universe.GetJobSimStep` clips with `next > limit && limit > previous`. `Avionics.IsRebooting` compares with `Universe.GetElapsedSeconds`. A battery state written into `PartTree.Batteries` between steps is what the next step reads (`ModuleStateful` `StateUpdater.GetNewStates` after `VehicleUpdateData.Prepare`). `GameRules` holds only `Radiation`, `LifeSupport`, `RequireSignal` and `Comms`. The control rule table of `control-truth-table` and the enums `CommandPodCrew`, `ProbeCorePower`, `VehicleControl`.
 - `PredictControl` mirrors `Vehicle.ScanControls`, `ComputeHold`, `ScanProbeCore` and the crew count of `CreditCrewStats`; a change there shows up as a failing prediction in `control-helpers`.

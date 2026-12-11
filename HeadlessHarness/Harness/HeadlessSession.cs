@@ -193,14 +193,21 @@ public sealed partial class HeadlessSession
         {
             rules.Radiation = request.Radiation;
             rules.LifeSupport = request.LifeSupport;
+            rules.RequireSignal = request.RequireSignal;
         }
         else
         {
             rules.Radiation = GameSettings.Current.System.StartRadiation;
             rules.LifeSupport = GameSettings.Current.System.StartLifeSupport;
+            rules.RequireSignal = GameSettings.Current.System.StartRequireSignal;
         }
+        // The comms rules start from the game's new-game default (CommsRulesLibrary.NewGame) in every
+        // mode, because the profile's settings hold no comms rules; so a save load cannot carry other
+        // comms rules into a run.
+        rules.Comms = request.Comms.ApplyTo(CommsRulesLibrary.NewGame);
         HarnessLog.Line($"[bringup] game rules after {after}: radiation={(rules.Radiation ? "on" : "off")}, " +
-                        $"life support={(rules.LifeSupport ? "on" : "off")} " +
+                        $"life support={(rules.LifeSupport ? "on" : "off")}, " +
+                        $"require signal={(rules.RequireSignal ? "on" : "off")}, comms {DescribeComms(rules.Comms)} " +
                         $"({(request.KeepSettings ? "kept as loaded" : $"set by {RulesEnvVar}")}).");
     }
 
@@ -212,33 +219,105 @@ public sealed partial class HeadlessSession
         return false;
     }
 
-    private sealed record RulesRequest(bool KeepSettings, bool Radiation, bool LifeSupport)
+    // GameRules.Comms in a few words, for the log.
+    internal static string DescribeComms(CommsRules comms) =>
+        $"(loss leaves {comms.LossLeaves}, line of sight {(comms.LineOfSight ? "on" : "off")}, range x{comms.RangeScale:G4}, " +
+        $"stations x{comms.GroundStationScale:G4}, relay power {(comms.RelayPower ? "on" : "off")})";
+
+    // The comms rule values a run names in KSA_HEADLESS_RULES. Each is null when the run leaves it at
+    // the game's default (CommsRulesLibrary.NewGame, Core's CommsRules.xml unless a mod adds its own).
+    private sealed record CommsRequest(SignalLossControl? LossLeaves, bool? LineOfSight, float? RangeScale,
+        float? GroundStationScale, bool? RelayPower)
     {
-        public static readonly RulesRequest AllOff = new(false, false, false);
+        public static readonly CommsRequest None = new(null, null, null, null, null);
+
+        public bool Any => LossLeaves.HasValue || LineOfSight.HasValue || RangeScale.HasValue ||
+                           GroundStationScale.HasValue || RelayPower.HasValue;
+
+        public CommsRules ApplyTo(CommsRules defaults) => defaults with
+        {
+            LossLeaves = LossLeaves ?? defaults.LossLeaves,
+            LineOfSight = LineOfSight ?? defaults.LineOfSight,
+            RangeScale = RangeScale ?? defaults.RangeScale,
+            GroundStationScale = GroundStationScale ?? defaults.GroundStationScale,
+            RelayPower = RelayPower ?? defaults.RelayPower,
+        };
+    }
+
+    private sealed record RulesRequest(bool KeepSettings, bool Radiation, bool LifeSupport, bool RequireSignal, CommsRequest Comms)
+    {
+        public static readonly RulesRequest AllOff = new(false, false, false, false, CommsRequest.None);
 
         public static RulesRequest Parse(string? value)
         {
             if (string.IsNullOrWhiteSpace(value))
                 return AllOff;
-            bool keep = false, radiation = false, lifeSupport = false;
+            bool keep = false, radiation = false, lifeSupport = false, signal = false;
+            CommsRequest comms = CommsRequest.None;
             foreach (string token in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
+                int equals = token.IndexOf('=');
+                if (equals > 0)
+                {
+                    comms = ParseComms(comms, token[..equals].Trim().ToLowerInvariant(), token[(equals + 1)..].Trim());
+                    continue;
+                }
                 switch (token.ToLowerInvariant())
                 {
                     case "settings": keep = true; break;
                     case "radiation": radiation = true; break;
                     case "lifesupport": lifeSupport = true; break;
+                    case "signal": signal = true; break;
                     default:
                         throw new InvalidOperationException(
                             $"[HeadlessHarness] {RulesEnvVar} names unknown rule '{token}'. " +
-                            "Known: radiation, lifesupport, settings.");
+                            "Known: radiation, lifesupport, signal, settings, and the comms values lossleaves=, los=, rangescale=, stationscale=, relaypower=.");
                 }
             }
-            if (keep && (radiation || lifeSupport))
+            if (keep && (radiation || lifeSupport || signal))
                 throw new InvalidOperationException(
                     $"[HeadlessHarness] {RulesEnvVar}: 'settings' keeps the profile's rules and cannot be combined with a rule name.");
-            return new RulesRequest(keep, radiation, lifeSupport);
+            return new RulesRequest(keep, radiation, lifeSupport, signal, comms);
         }
+
+        private static CommsRequest ParseComms(CommsRequest comms, string name, string value)
+        {
+            switch (name)
+            {
+                case "lossleaves":
+                    return Enum.TryParse(value, ignoreCase: true, out SignalLossControl loss) && Enum.IsDefined(loss)
+                        ? comms with { LossLeaves = loss }
+                        : throw Bad(name, value, "Full, AttitudeOnly or NoControl");
+                case "los":
+                    return comms with { LineOfSight = ParseOnOff(name, value) };
+                case "relaypower":
+                    return comms with { RelayPower = ParseOnOff(name, value) };
+                case "rangescale":
+                    return comms with { RangeScale = ParseScale(name, value) };
+                case "stationscale":
+                    return comms with { GroundStationScale = ParseScale(name, value) };
+                default:
+                    throw Bad(name, value, "one of lossleaves, los, rangescale, stationscale, relaypower");
+            }
+        }
+
+        private static bool ParseOnOff(string name, string value) => value.ToLowerInvariant() switch
+        {
+            "on" or "true" or "1" => true,
+            "off" or "false" or "0" => false,
+            _ => throw Bad(name, value, "on or off"),
+        };
+
+        // CommsRules.Repair sets a scale that is not finite and positive back to 1, so such a value
+        // would be ignored without a word.
+        private static float ParseScale(string name, string value) =>
+            float.TryParse(value, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture, out float scale)
+            && float.IsFinite(scale) && scale > 0f
+                ? scale
+                : throw Bad(name, value, "a positive number");
+
+        private static InvalidOperationException Bad(string name, string value, string expected) =>
+            new($"[HeadlessHarness] {RulesEnvVar}: '{name}={value}' is not valid, expected {expected}.");
     }
 
     public SimDriver CreateDriver()

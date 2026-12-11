@@ -12,15 +12,19 @@ public sealed partial class HeadlessSession
 
     internal static bool RunLifeSupport => (_rulesRequest ?? RulesRequest.AllOff).LifeSupport;
 
+    internal static bool RunRequireSignal => (_rulesRequest ?? RulesRequest.AllOff).RequireSignal;
+
     static partial void InstallControlPatches(Harmony harmony)
     {
         TestSupport.InitializeUpsetSeedFromEnvironment();
 
-        // The getter declared on Vehicle. KittenEva overrides IsControllable, so an EVA keeps its own
-        // answer, and TestSupport.ForceControllable refuses one.
-        MethodInfo isControllable = AccessTools.DeclaredPropertyGetter(typeof(Vehicle), nameof(Vehicle.IsControllable))
-            ?? throw Drift("Vehicle.IsControllable getter");
-        harmony.Patch(isControllable,
+        // Vehicle.IsControllable is Authority == ControlAuthority.Full, and Vehicle.UpdateControl, the
+        // input drain and the lockouts all read the virtual Authority, so the getter declared on
+        // Vehicle is the gate. KittenEva overrides Authority, so an EVA keeps its own answer, and
+        // TestSupport.ForceControllable refuses one.
+        MethodInfo authority = AccessTools.DeclaredPropertyGetter(typeof(Vehicle), nameof(Vehicle.Authority))
+            ?? throw Drift("Vehicle.Authority getter");
+        harmony.Patch(authority,
             postfix: new HarmonyMethod(typeof(HeadlessSession), nameof(ForceControllablePostfix)));
 
         // Vehicle.RollUpset creates its Random on first use with no seed, so a radiation run never
@@ -31,10 +35,10 @@ public sealed partial class HeadlessSession
             prefix: new HarmonyMethod(typeof(HeadlessSession), nameof(SeedUpsetPrefix)));
     }
 
-    private static void ForceControllablePostfix(Vehicle __instance, ref bool __result)
+    private static void ForceControllablePostfix(Vehicle __instance, ref ControlAuthority __result)
     {
-        if (!__result && TestSupport.IsForcedControllable(__instance))
-            __result = true;
+        if (__result != ControlAuthority.Full && TestSupport.IsForcedControllable(__instance))
+            __result = ControlAuthority.Full;
     }
 
     private static void SeedUpsetPrefix(Vehicle __instance) => TestSupport.SeedUpsetRandom(__instance);

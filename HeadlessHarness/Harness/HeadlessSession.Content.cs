@@ -19,7 +19,7 @@ namespace HeadlessHarness.Harness;
 // aborts the bring-up instead of silently keeping a crash.
 //
 // Universe.DeserializeSave also replaces Universe.Rules with the rules stored in the save. A postfix
-// applies the run's rules again, so a loaded save cannot turn radiation or life support on behind
+// applies the run's rules again, so a loaded save cannot turn radiation, life support or require signal on behind
 // the run's back.
 public sealed partial class HeadlessSession
 {

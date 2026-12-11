@@ -304,7 +304,7 @@ public sealed class FlightTest : IHarnessTest
         // an instance folder). Hashed, because a path does not fit in a file name.
         string profileKey = Fingerprint.Sha256(Path.GetFullPath(Constants.DocumentsFolderPath).ToUpperInvariant())[..8];
         GameRules rules = Universe.Rules;
-        string rulesKey = $"rad{(rules.Radiation ? 1 : 0)}ls{(rules.LifeSupport ? 1 : 0)}";
+        string rulesKey = $"rad{(rules.Radiation ? 1 : 0)}ls{(rules.LifeSupport ? 1 : 0)}sig{(rules.RequireSignal ? 1 : 0)}";
         // Lives in the shared data directory (not the per-run log dir naming) because the baseline
         // must persist across runs; cross-run access is serialized by the run mutex in HarnessMain.
         string sigFile = Path.Combine(HarnessLog.DataDirectory,

@@ -57,14 +57,16 @@ public sealed class ControlTruthTableTest : IHarnessTest
         HarnessLog.Line($"[{Name}] {Pods.Length * Probes.Length} pairs, {mismatches} mismatch(es).");
 
         GameRules expectedRules = TestSupport.GetRunRules();
-        bool radiation = Universe.Rules.Radiation, lifeSupport = Universe.Rules.LifeSupport;
+        bool radiation = Universe.Rules.Radiation, lifeSupport = Universe.Rules.LifeSupport, requireSignal = Universe.Rules.RequireSignal;
         try
         {
             Universe.Rules.Radiation = !expectedRules.Radiation;
             Universe.Rules.LifeSupport = !expectedRules.LifeSupport;
+            Universe.Rules.RequireSignal = !expectedRules.RequireSignal;
             Universe.OnLoaded();
             bool restored = Universe.Rules.Radiation == expectedRules.Radiation &&
-                            Universe.Rules.LifeSupport == expectedRules.LifeSupport;
+                            Universe.Rules.LifeSupport == expectedRules.LifeSupport &&
+                            Universe.Rules.RequireSignal == expectedRules.RequireSignal;
             ok &= restored;
             HarnessLog.Line($"[{Name}] system-load callback restores run rules => {TestSupport.Verdict(restored)}");
         }
@@ -72,6 +74,7 @@ public sealed class ControlTruthTableTest : IHarnessTest
         {
             Universe.Rules.Radiation = radiation;
             Universe.Rules.LifeSupport = lifeSupport;
+            Universe.Rules.RequireSignal = requireSignal;
         }
 
         try

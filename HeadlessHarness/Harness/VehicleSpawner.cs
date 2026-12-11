@@ -112,7 +112,7 @@ public static partial class VehicleSpawner
             ?? throw new InvalidOperationException($"source vehicle '{source.Id}' has no part instance to copy.");
         EnsureIdAvailable(source.System, id);
         PartTree freshTree = PartTree.Deserialize(design);
-        freshTree.Mission = source.Parts.Mission?.Clone();
+        freshTree.VehicleMission = source.Parts.VehicleMission?.Clone();
         Vehicle? copy = null;
         try
         {

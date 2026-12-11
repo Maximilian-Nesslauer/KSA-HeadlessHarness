@@ -37,6 +37,14 @@ public static partial class TestSupport
 
     public static bool IsControllable(Vehicle vehicle) => vehicle.IsControllable;
 
+    // The authority the vehicle has now (Vehicle.Authority): Full, AttitudeOnly or UploadedBurnsOnly
+    // without a comms link when the rules require a signal, or None.
+    public static ControlAuthority GetAuthority(Vehicle vehicle) => vehicle.Authority;
+
+    // The comms link state of the vehicle (Vehicle.Signal). NotTracked while the rules do not require
+    // a signal, because CommsNetwork.Update then stops tracking.
+    public static SignalStatus GetSignalStatus(Vehicle vehicle) => vehicle.Signal.Status;
+
     // Seats crew in every free seat (VehicleSpawner.SeatRandomCrew), refills every battery, and
     // predicts what Vehicle.ComputeControl will answer after the next step. It does not step.
     public static ControlExpectation EnsureControllable(Vehicle vehicle)
@@ -145,24 +153,28 @@ public static partial class TestSupport
 
     #region Force controllable
 
-    // Vehicles the Vehicle.IsControllable postfix answers true for, with the number of open scopes
-    // that hold each. Read on the main thread only: every game reader of IsControllable runs there
+    // Vehicles the Vehicle.Authority postfix answers Full for, with the number of open scopes
+    // that hold each. Read on the main thread only: every game reader of Authority runs there
     // (Vehicle.UpdateControl in Universe.ApplyVehicleSolvers, the input drain and the UI).
     private static readonly Dictionary<Vehicle, int> _forced = new(ReferenceEqualityComparer.Instance);
 
     internal static bool IsForcedControllable(Vehicle vehicle) =>
         _forced.Count > 0 && _forced.ContainsKey(vehicle);
 
-    // Makes Vehicle.IsControllable answer true for these vehicles until the scope is disposed,
-    // without changing the game's own verdict (GetControl) or any other vehicle. Because
-    // Vehicle.UpdateControl reads the same getter before and after it recomputes control, a forced
-    // vehicle never sees the transition that calls Vehicle.ReleaseFlightComputer, so its Auto modes
-    // stay. On dispose, a vehicle that the game holds uncontrollable gets that release once, as on
-    // the step it would have lost control.
+    // Makes Vehicle.Authority answer ControlAuthority.Full (so IsControllable true) for these
+    // vehicles until the scope is disposed, without changing the game's own verdict (GetControl,
+    // the computed authority) or any other vehicle. Because Vehicle.UpdateControl reads Authority
+    // before and after it recomputes control, a forced vehicle never sees the transition that calls
+    // Vehicle.ReleaseFlightComputer, and with full authority Vehicle.UpdateSignalControl does not
+    // hold its burns for a missing signal, so its Auto modes stay. On dispose, a vehicle that the
+    // game holds at ControlAuthority.None gets that release once, as on the step it would have lost
+    // control. A forced vehicle has its burns marked uploaded on every step
+    // (Vehicle.MarkBurnsUploaded), so a burn changed inside the scope still flies after it under
+    // AttitudeOnly authority.
     //
     // Not Vehicle._overrideIsControllable: that debug flag is global and also changes
-    // HasControlModule, which SolidRocket and PartFailure read. A KittenEva overrides
-    // IsControllable, so it cannot be forced and is refused.
+    // HasControlModule, which SolidRocket and PartFailure read. A KittenEva overrides Authority, so
+    // it cannot be forced and is refused.
     public static IDisposable ForceControllable(params Vehicle[] vehicles)
     {
         ArgumentNullException.ThrowIfNull(vehicles);
@@ -171,7 +183,7 @@ public static partial class TestSupport
             ArgumentNullException.ThrowIfNull(vehicle);
             if (vehicle is KittenEva)
                 throw new ArgumentException(
-                    $"'{vehicle.Id}' is a KittenEva, which overrides Vehicle.IsControllable; it cannot be forced controllable.",
+                    $"'{vehicle.Id}' is a KittenEva, which overrides Vehicle.Authority; it cannot be forced controllable.",
                     nameof(vehicles));
         }
         _releaseFlightComputer ??= AccessTools.Method(typeof(Vehicle), "ReleaseFlightComputer", Type.EmptyTypes)
@@ -202,7 +214,9 @@ public static partial class TestSupport
                     continue;
                 }
                 _forced.Remove(vehicle);
-                if (!vehicle.IsDisposed && !vehicle.IsControllable)
+                // Vehicle.UpdateControl releases only on a change to ControlAuthority.None; a vehicle
+                // left with AttitudeOnly or UploadedBurnsOnly keeps its Auto attitude in the game.
+                if (!vehicle.IsDisposed && vehicle.Authority == ControlAuthority.None)
                     _releaseFlightComputer!.Invoke(vehicle, null);
             }
         }
@@ -214,14 +228,18 @@ public static partial class TestSupport
 
     // Sets the given game rules until the scope is disposed, then restores the values it found.
     // Every game check reads Universe.Rules per call, so a change takes effect at the next step.
-    public static IDisposable UseRules(bool? radiation = null, bool? lifeSupport = null)
+    // requireSignal is GameRules.RequireSignal: on, a vehicle without able crew needs a comms link
+    // for full control (Vehicle.ComputeAuthority).
+    public static IDisposable UseRules(bool? radiation = null, bool? lifeSupport = null, bool? requireSignal = null)
     {
         GameRules rules = Universe.Rules;
-        RulesScope scope = new RulesScope(rules.Radiation, rules.LifeSupport);
+        RulesScope scope = new RulesScope(rules.Radiation, rules.LifeSupport, rules.RequireSignal);
         if (radiation.HasValue)
             rules.Radiation = radiation.Value;
         if (lifeSupport.HasValue)
             rules.LifeSupport = lifeSupport.Value;
+        if (requireSignal.HasValue)
+            rules.RequireSignal = requireSignal.Value;
         return scope;
     }
 
@@ -235,8 +253,16 @@ public static partial class TestSupport
             {
                 Radiation = GameSettings.Current.System.StartRadiation,
                 LifeSupport = GameSettings.Current.System.StartLifeSupport,
+                RequireSignal = GameSettings.Current.System.StartRequireSignal,
+                Comms = (HeadlessSession.RunComms ?? CommsRulesLibrary.NewGame) with { },
             };
-        return new GameRules { Radiation = HeadlessSession.RunRadiation, LifeSupport = HeadlessSession.RunLifeSupport };
+        return new GameRules
+        {
+            Radiation = HeadlessSession.RunRadiation,
+            LifeSupport = HeadlessSession.RunLifeSupport,
+            RequireSignal = HeadlessSession.RunRequireSignal,
+            Comms = (HeadlessSession.RunComms ?? CommsRulesLibrary.NewGame) with { },
+        };
     }
 
     // Puts Universe.Rules back to the run's choice, for example after Universe.DeserializeSave
@@ -246,18 +272,22 @@ public static partial class TestSupport
         GameRules run = GetRunRules();
         Universe.Rules.Radiation = run.Radiation;
         Universe.Rules.LifeSupport = run.LifeSupport;
+        Universe.Rules.RequireSignal = run.RequireSignal;
+        Universe.Rules.Comms = run.Comms with { };
     }
 
     private sealed class RulesScope : IDisposable
     {
         private readonly bool _radiation;
         private readonly bool _lifeSupport;
+        private readonly bool _requireSignal;
         private bool _disposed;
 
-        public RulesScope(bool radiation, bool lifeSupport)
+        public RulesScope(bool radiation, bool lifeSupport, bool requireSignal)
         {
             _radiation = radiation;
             _lifeSupport = lifeSupport;
+            _requireSignal = requireSignal;
         }
 
         public void Dispose()
@@ -267,6 +297,7 @@ public static partial class TestSupport
             _disposed = true;
             Universe.Rules.Radiation = _radiation;
             Universe.Rules.LifeSupport = _lifeSupport;
+            Universe.Rules.RequireSignal = _requireSignal;
         }
     }
 
@@ -506,12 +537,13 @@ public static partial class TestSupport
 
     #region Missions
 
-    // The mission plan of the vehicle's part tree, which Vehicle.UpdatePerFrameData records progress
-    // on (MissionProgress.Record) and the life support forecast plans supplies with. The plan is
+    // The mission plan of the vehicle's part tree, which the arrival tracking of the system
+    // (ArrivalService.Update from CelestialSystem.UpdatePerFrameData) records progress for and the
+    // life support forecast plans supplies with. The plan is
     // stored as given, as MissionPicker does; null removes it.
-    public static void SetMission(Vehicle vehicle, MissionPlan? mission) => vehicle.Parts.Mission = mission;
+    public static void SetMission(Vehicle vehicle, VehicleMissionPlan? mission) => vehicle.Parts.VehicleMission = mission;
 
-    public static MissionPlan? GetMission(Vehicle vehicle) => vehicle.Parts.Mission;
+    public static VehicleMissionPlan? GetMission(Vehicle vehicle) => vehicle.Parts.VehicleMission;
 
     #endregion
 
