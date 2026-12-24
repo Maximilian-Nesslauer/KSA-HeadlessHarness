@@ -37,8 +37,8 @@ public static partial class TestSupport
 
     public static bool IsControllable(Vehicle vehicle) => vehicle.IsControllable;
 
-    // The authority the vehicle has now (Vehicle.Authority): Full, AttitudeOnly or UploadedBurnsOnly
-    // without a comms link when the rules require a signal, or None.
+    // The authority the vehicle has now (Vehicle.Authority): Full, NoSignal without
+    // a comms link when the rules require a signal, or None.
     public static ControlAuthority GetAuthority(Vehicle vehicle) => vehicle.Authority;
 
     // The comms link state of the vehicle (Vehicle.Signal). NotTracked while the rules do not require
@@ -166,11 +166,11 @@ public static partial class TestSupport
     // the computed authority) or any other vehicle. Because Vehicle.UpdateControl reads Authority
     // before and after it recomputes control, a forced vehicle never sees the transition that calls
     // Vehicle.ReleaseFlightComputer, and with full authority Vehicle.UpdateSignalControl does not
-    // hold its burns for a missing signal, so its Auto modes stay. On dispose, a vehicle that the
+    // hold it for a missing signal, so its Auto modes stay. CommandDelay.ReachOf answers OnBoard for it,
+    // so burns are accepted without a link and without a signal delay. On dispose, a vehicle that the
     // game holds at ControlAuthority.None gets that release once, as on the step it would have lost
-    // control. A forced vehicle has its burns marked uploaded on every step
-    // (Vehicle.MarkBurnsUploaded), so a burn changed inside the scope still flies after it under
-    // AttitudeOnly authority.
+    // control. A burn added or changed inside the scope is on board, so an Auto burn still flies after
+    // it under NoSignal authority.
     //
     // Not Vehicle._overrideIsControllable: that debug flag is global and also changes
     // HasControlModule, which SolidRocket and PartFailure read. A KittenEva overrides Authority, so
@@ -215,7 +215,7 @@ public static partial class TestSupport
                 }
                 _forced.Remove(vehicle);
                 // Vehicle.UpdateControl releases only on a change to ControlAuthority.None; a vehicle
-                // left with AttitudeOnly or UploadedBurnsOnly keeps its Auto attitude in the game.
+                // left with NoSignal is held by Vehicle.HoldWithoutSignal instead.
                 if (!vehicle.IsDisposed && vehicle.Authority == ControlAuthority.None)
                     _releaseFlightComputer!.Invoke(vehicle, null);
             }
