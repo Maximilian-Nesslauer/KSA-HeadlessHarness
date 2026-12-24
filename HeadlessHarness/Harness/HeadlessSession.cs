@@ -221,22 +221,22 @@ public sealed partial class HeadlessSession
 
     // GameRules.Comms in a few words, for the log.
     internal static string DescribeComms(CommsRules comms) =>
-        $"(loss leaves {comms.LossLeaves}, line of sight {(comms.LineOfSight ? "on" : "off")}, range x{comms.RangeScale:G4}, " +
+        $"(SAS hold {(comms.SasHoldsWithoutSignal ? "on" : "off")}, line of sight {(comms.LineOfSight ? "on" : "off")}, range x{comms.RangeScale:G4}, " +
         $"stations x{comms.GroundStationScale:G4}, relay power {(comms.RelayPower ? "on" : "off")})";
 
     // The comms rule values a run names in KSA_HEADLESS_RULES. Each is null when the run leaves it at
     // the game's default (CommsRulesLibrary.NewGame, Core's CommsRules.xml unless a mod adds its own).
-    private sealed record CommsRequest(SignalLossControl? LossLeaves, bool? LineOfSight, float? RangeScale,
+    private sealed record CommsRequest(bool? SasHolds, bool? LineOfSight, float? RangeScale,
         float? GroundStationScale, bool? RelayPower)
     {
         public static readonly CommsRequest None = new(null, null, null, null, null);
 
-        public bool Any => LossLeaves.HasValue || LineOfSight.HasValue || RangeScale.HasValue ||
+        public bool Any => SasHolds.HasValue || LineOfSight.HasValue || RangeScale.HasValue ||
                            GroundStationScale.HasValue || RelayPower.HasValue;
 
         public CommsRules ApplyTo(CommsRules defaults) => defaults with
         {
-            LossLeaves = LossLeaves ?? defaults.LossLeaves,
+            SasHoldsWithoutSignal = SasHolds ?? defaults.SasHoldsWithoutSignal,
             LineOfSight = LineOfSight ?? defaults.LineOfSight,
             RangeScale = RangeScale ?? defaults.RangeScale,
             GroundStationScale = GroundStationScale ?? defaults.GroundStationScale,
@@ -271,7 +271,7 @@ public sealed partial class HeadlessSession
                     default:
                         throw new InvalidOperationException(
                             $"[HeadlessHarness] {RulesEnvVar} names unknown rule '{token}'. " +
-                            "Known: radiation, lifesupport, signal, settings, and the comms values lossleaves=, los=, rangescale=, stationscale=, relaypower=.");
+                            "Known: radiation, lifesupport, signal, settings, and the comms values sashold=, los=, rangescale=, stationscale=, relaypower=.");
                 }
             }
             if (keep && (radiation || lifeSupport || signal))
@@ -284,10 +284,8 @@ public sealed partial class HeadlessSession
         {
             switch (name)
             {
-                case "lossleaves":
-                    return Enum.TryParse(value, ignoreCase: true, out SignalLossControl loss) && Enum.IsDefined(loss)
-                        ? comms with { LossLeaves = loss }
-                        : throw Bad(name, value, "Full, AttitudeOnly or NoControl");
+                case "sashold":
+                    return comms with { SasHolds = ParseOnOff(name, value) };
                 case "los":
                     return comms with { LineOfSight = ParseOnOff(name, value) };
                 case "relaypower":
@@ -297,7 +295,7 @@ public sealed partial class HeadlessSession
                 case "stationscale":
                     return comms with { GroundStationScale = ParseScale(name, value) };
                 default:
-                    throw Bad(name, value, "one of lossleaves, los, rangescale, stationscale, relaypower");
+                    throw Bad(name, value, "one of sashold, los, rangescale, stationscale, relaypower");
             }
         }
 

@@ -5,14 +5,16 @@ using KSA;
 namespace HeadlessHarness.SelfTests;
 
 // The comms rules under the Require Signal rule, on a probe far beyond the range of the home body's
-// ground stations. CommsRules.LossLeaves decides what a vehicle without a link keeps
-// (Vehicle.ComputeAuthority): Full keeps full authority, NoControl leaves only uploaded burns. A
-// range scale large enough, with the line of sight check off, gives the probe a link. Each scope
+// ground stations. Without a link it has NoSignal authority (Vehicle.ComputeAuthority), and
+// CommsRules.SasHoldsWithoutSignal decides whether it keeps its Auto attitude
+// (Vehicle.HoldWithoutSignal). A range scale large enough, with the line of sight check off, gives the probe a link. Each scope
 // puts the rules back. Opt-in, because the harness runs with the rule off by default.
 public sealed class CommsRulesTest : IHarnessTest
 {
     private const double ProbeAltitudeM = 800_000_000.0;
-    private const int Steps = 3;
+    // One step gathers the links, the next shows them, the third computes the authority from them, and
+    // the fourth applies what Vehicle.HoldWithoutSignal queued.
+    private const int Steps = 4;
 
     public string Name => "comms-rules";
 
@@ -36,25 +38,23 @@ public sealed class CommsRulesTest : IHarnessTest
                     return t.Finish();
                 }
 
+                probe.FlightComputer.AttitudeMode = FlightComputerAttitudeMode.Auto;
                 using (TestSupport.UseCommsRules(CommsRulesLibrary.NewGame))
                 {
                     driver.Step(1.0, Steps);
-                    t.Check("default rules, no link: attitude only", TestSupport.GetAuthority(probe) == ControlAuthority.AttitudeOnly);
+                    t.Check("default rules, no link: no signal, SAS holds",
+                        TestSupport.GetAuthority(probe) == ControlAuthority.NoSignal &&
+                        probe.FlightComputer.AttitudeMode == FlightComputerAttitudeMode.Auto);
                     CommsSignal explained = TestSupport.ExplainSignal(probe);
                     t.Info($"no link: status {explained.Status}, hops {explained.Hops}, station {explained.Station?.Key ?? "none"}, occluder {explained.Occluder?.Id ?? "none"}");
                 }
 
-                using (TestSupport.UseCommsRules(CommsRulesLibrary.NewGame with { LossLeaves = SignalLossControl.Full }))
+                using (TestSupport.UseCommsRules(CommsRulesLibrary.NewGame with { SasHoldsWithoutSignal = false }))
                 {
                     driver.Step(1.0, Steps);
-                    t.Check("loss leaves Full: full authority without a link",
-                        TestSupport.GetAuthority(probe) == ControlAuthority.Full && TestSupport.GetSignalStatus(probe) != SignalStatus.Connected);
-                }
-
-                using (TestSupport.UseCommsRules(CommsRulesLibrary.NewGame with { LossLeaves = SignalLossControl.NoControl }))
-                {
-                    driver.Step(1.0, Steps);
-                    t.Check("loss leaves NoControl: uploaded burns only", TestSupport.GetAuthority(probe) == ControlAuthority.UploadedBurnsOnly);
+                    t.Check("SAS hold off: no signal, SAS lets go",
+                        TestSupport.GetAuthority(probe) == ControlAuthority.NoSignal &&
+                        probe.FlightComputer.AttitudeMode == FlightComputerAttitudeMode.Manual);
                 }
 
                 using (TestSupport.UseCommsRules(CommsRulesLibrary.NewGame with { RangeScale = 100f, LineOfSight = false }))

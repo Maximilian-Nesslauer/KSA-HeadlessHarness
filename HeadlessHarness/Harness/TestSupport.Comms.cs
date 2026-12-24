@@ -2,12 +2,12 @@ using KSA;
 
 namespace HeadlessHarness.Harness;
 
-// The comms state of vehicles and the comms rules. CommsNetwork.Update solves every link in
-// Universe.ApplyVehicleSolvers, so a vehicle's Signal is current after each SimDriver.Step, and it is
-// NotTracked while GameRules.RequireSignal is off.
+// The comms state of vehicles and the comms rules. CommsNetwork.Update, run by
+// Universe.ApplyVehicleSolvers, gathers the links of a step and shows the solve of the step before, so a
+// vehicle's Signal is one SimDriver.Step old. It is NotTracked while GameRules.RequireSignal is off.
 public static partial class TestSupport
 {
-    // The whole link state of the last solve (Vehicle.Signal): status, the vehicle it relays through,
+    // The whole link state of the last shown solve (Vehicle.Signal): status, the vehicle it relays through,
     // the ground station it ends at, the body that blocks it, and the number of hops.
     public static CommsSignal GetSignal(Vehicle vehicle) => vehicle.Signal;
 
@@ -23,8 +23,8 @@ public static partial class TestSupport
             () => $"'{vehicle.Id}' signal {vehicle.Signal.Status}, waited for {status}");
 
     // Sets Universe.Rules.Comms to the given rules until the scope is disposed, then restores the
-    // rules it found. Every comms solve reads Universe.Rules.Comms, so the next step uses them.
-    // Build the rules from the game's default: CommsRulesLibrary.NewGame with { LossLeaves = ... }.
+    // rules it found. The next step gathers with them, and the step after shows the result.
+    // Build the rules from the game's default: CommsRulesLibrary.NewGame with { RangeScale = ... }.
     public static IDisposable UseCommsRules(CommsRules comms)
     {
         ArgumentNullException.ThrowIfNull(comms);

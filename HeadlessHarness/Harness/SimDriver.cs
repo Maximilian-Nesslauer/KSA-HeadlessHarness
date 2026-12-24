@@ -105,6 +105,12 @@ public sealed partial class SimDriver
         // ApplyVehicleSolvers refreshes celestial frame caches, so it must see the new orbit state.
         Universe.ApplyVehicleSolvers();
 
+        // Apply gathers the comms nodes and queues their solve on JobSystems.CommsSolver. The next Apply
+        // shows the result, and it gathers into the same frame, so the solve has to be done by then.
+        // PrepareFrame waits before its apply; waiting here gives the same one step of latency and
+        // leaves no job running while a test changes vehicles between Steps.
+        JobSystems.CommsSolver.Wait();
+
         // Last, so canopies are posed from the vehicle state this step just produced. PrepareFrame
         // puts cloth first for the same reason: it kicks off the previous frame's applied state.
         if (StepCloth)

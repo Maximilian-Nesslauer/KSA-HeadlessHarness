@@ -27,6 +27,13 @@ public sealed partial class HeadlessSession
         harmony.Patch(authority,
             postfix: new HarmonyMethod(typeof(HeadlessSession), nameof(ForceControllablePostfix)));
 
+        // Whether a burn change or a player command reaches a vehicle does not follow Authority but
+        // CommandDelay.ReachOf, so a forced vehicle without a link would still refuse new burns.
+        MethodInfo reachOf = AccessTools.Method(typeof(CommandDelay), nameof(CommandDelay.ReachOf), new[] { typeof(Vehicle), typeof(GameRules) })
+            ?? throw Drift("CommandDelay.ReachOf(Vehicle, GameRules)");
+        harmony.Patch(reachOf,
+            postfix: new HarmonyMethod(typeof(HeadlessSession), nameof(ForceReachPostfix)));
+
         // Vehicle.RollUpset creates its Random on first use with no seed, so a radiation run never
         // repeats. The prefix places a seeded one first.
         MethodInfo rollUpset = AccessTools.Method(typeof(Vehicle), "RollUpset")
@@ -39,6 +46,12 @@ public sealed partial class HeadlessSession
     {
         if (__result != ControlAuthority.Full && TestSupport.IsForcedControllable(__instance))
             __result = ControlAuthority.Full;
+    }
+
+    private static void ForceReachPostfix(Vehicle vehicle, ref CommandReach __result)
+    {
+        if (__result != CommandReach.OnBoard && TestSupport.IsForcedControllable(vehicle))
+            __result = CommandReach.OnBoard;
     }
 
     private static void SeedUpsetPrefix(Vehicle __instance) => TestSupport.SeedUpsetRandom(__instance);
