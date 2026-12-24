@@ -37,6 +37,8 @@ The run's comms rules are the game's new-game default (`CommsRulesLibrary.NewGam
 
 With the Require Signal rule on, `CommsNetwork.Update` (run by `Universe.ApplyVehicleSolvers`) gathers the links of every vehicle once per step and shows the result of the step before, which the driver waits for (`JobSystems.CommsSolver`). A change of a position or a rule reaches the signal after two steps. `Vehicle.UpdateControl` runs before `CommsNetwork.Update` in the same apply, so the authority follows one step after the signal, and what `Vehicle.HoldWithoutSignal` queues applies one step after that.
 
+A test of a vehicle near the ground needs `driver.StepOrbits = true`, and two steps before it reads a position on the ground. With `StepOrbits` off, which is the default, the planets do not turn, so the ground stations stand still while the vehicle moves on with the spin of the planet. It then sinks below the minimum elevation of its station (5 degrees by default, `CommsRules.StationMinElevationDegrees`) and loses the signal. The driver logs one line when it has stepped 60 s like that with the Require Signal rule and the line of sight check on.
+
 | API | What it does |
 | --- | --- |
 | `TestSupport.GetSignalStatus(vehicle)` | `vehicle.Signal.Status`. |
@@ -126,7 +128,7 @@ using (TestSupport.ForceControllable(vehicle))
 - `control-force` (default): an uncrewed pod stays controllable and on Auto attitude while forced and is released on dispose; a free one is released at once.
 - `control-helpers` (default): the rules scope, battery writes before and between steps, the forecast, the power switch, failed avionics and a reboot, the prediction of `EnsureControllable`, seeded upsets, missions and the hygiene helpers.
 - `control-probe-power` (opt-in): a probe-only vehicle runs its battery flat in 1 s steps; the loss lands within 5 s of `PowerForecast.Remaining`, the Auto modes go to Manual one step later, the manual throttle stays. Then 600 s steps with `ClipToGameStepLimit` find the loss within 5 s as well.
-- `comms-rules` (opt-in): with the rule on and no link, the authority is `NoSignal` and the Auto attitude stays, and with `SasHoldsWithoutSignal` off it goes to Manual; a range scale of 100 without the line of sight check gives the probe a link; `UseCommsLink` switches the link, also after the rules were replaced; the scopes put the rules back.
+- `comms-rules` (opt-in): with the rule on and no link, the authority is `NoSignal` and the Auto attitude stays, and with `SasHoldsWithoutSignal` off it goes to Manual; a range scale of 100 without the line of sight check gives the probe a link; `UseCommsLink` switches the link, also after the rules were replaced; the driver warns about planets that stand still; the scopes put the rules back.
 - `control-signal` (opt-in): with the Require Signal rule on, a probe 800000 km above the home body has no link (control points are off) and gets `NoSignal` authority but keeps its Auto attitude, while its manual engine is shut down; after a forced scope it is back at `NoSignal` and keeps Auto attitude; a crewed pod at the same distance keeps full authority; `ForceControllable` gives the probe full authority; with the rule off again the signal is `NotTracked` and the authority full.
 - `control-reboot` (opt-in): with radiation on, a triggered reboot drops a probe-only vehicle's control for 30 s and its Auto attitude, while a crewed pod with the same probe core keeps both.
 

@@ -70,6 +70,7 @@ public sealed class CommsRulesTest : IHarnessTest
                 }
 
                 CheckLinkScope(t, driver, probe);
+                CheckFrozenStations(t, session);
 
                 t.Check("comms scopes put the rules back", Universe.Rules.Comms == before);
             }
@@ -82,6 +83,21 @@ public sealed class CommsRulesTest : IHarnessTest
             TestSupport.ResetSimulationSpeed();
         }
         return t.Finish();
+    }
+
+    private static void CheckFrozenStations(HarnessChecks t, HeadlessSession session)
+    {
+        using IDisposable comms = TestSupport.UseCommsRules(CommsRulesLibrary.NewGame with { LineOfSight = true });
+        SimDriver turning = session.CreateDriver();
+        turning.StepOrbits = true;
+        turning.Step(10.0, 7);
+        t.Check("turning planets: no warning", !turning.WarnedFrozenStations);
+
+        SimDriver frozen = session.CreateDriver();
+        frozen.Step(10.0, 5);
+        t.Check("planets frozen for 50 s: no warning", !frozen.WarnedFrozenStations);
+        frozen.Step(10.0, 2);
+        t.Check("planets frozen for 70 s: warning", frozen.WarnedFrozenStations);
     }
 
     private static void CheckLinkScope(HarnessChecks t, SimDriver driver, Vehicle probe)

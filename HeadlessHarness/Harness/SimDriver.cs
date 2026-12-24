@@ -1,4 +1,5 @@
 using HarmonyLib;
+using HeadlessHarness.Core;
 using KSA;
 
 namespace HeadlessHarness.Harness;
@@ -20,7 +21,8 @@ public sealed partial class SimDriver
     private static Action? _flushDirtyResourceManagers;
     private static FrameSpan<Vehicle>? _vehiclesInFrame;
 
-    // Off by default: frozen celestials are fine for short vehicle tests, and cheaper.
+    // Off by default: frozen celestials are fine for short vehicle tests, and cheaper. A test with the
+    // Require Signal rule needs it for a vehicle near the ground (WarnFrozenStations).
     public bool StepOrbits { get; set; }
 
     // On by default, unlike StepOrbits: it costs an empty-list check without a deployed canopy, and
@@ -131,7 +133,30 @@ public sealed partial class SimDriver
         _vehiclesInFrame!.Clear();
 
         Elapsed = step.NextTime;
+        WarnFrozenStations(dt);
         AfterStep(dt);
+    }
+
+    private const double FrozenStationsWarnSeconds = 60.0;
+
+    private double _frozenStationsSeconds;
+
+    internal bool WarnedFrozenStations { get; private set; }
+
+    // Celestial.UpdatePerFrameData takes the rotation of a body from the time of its orbit state, which
+    // stands still while StepOrbits is off. The ground stations then stand still too, while a vehicle
+    // near the ground moves on with the spin of the body, so it sinks below the minimum elevation of
+    // its station (CommsRules.StationMinElevationDegrees) and loses a signal it has in the game.
+    private void WarnFrozenStations(double dt)
+    {
+        if (WarnedFrozenStations || StepOrbits || !Universe.Rules.RequireSignal || !Universe.Rules.Comms.LineOfSight)
+            return;
+        _frozenStationsSeconds += dt;
+        if (_frozenStationsSeconds < FrozenStationsWarnSeconds)
+            return;
+        WarnedFrozenStations = true;
+        HarnessLog.Line($"[stepping] Require Signal is on and the planets have stood still for {_frozenStationsSeconds:F0} s, " +
+                        "because SimDriver.StepOrbits is off. A vehicle near the ground drifts away from its ground station and can lose the signal.");
     }
 
     // Extension points for the feature files of this partial class. BeforeStep may shorten dt.
