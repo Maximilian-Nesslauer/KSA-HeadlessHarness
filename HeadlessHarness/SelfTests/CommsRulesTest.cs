@@ -69,6 +69,8 @@ public sealed class CommsRulesTest : IHarnessTest
                         linked && TestSupport.GetAuthority(probe) == ControlAuthority.Full);
                 }
 
+                CheckLinkScope(t, driver, probe);
+
                 t.Check("comms scopes put the rules back", Universe.Rules.Comms == before);
             }
         }
@@ -80,5 +82,24 @@ public sealed class CommsRulesTest : IHarnessTest
             TestSupport.ResetSimulationSpeed();
         }
         return t.Finish();
+    }
+
+    private static void CheckLinkScope(HarnessChecks t, SimDriver driver, Vehicle probe)
+    {
+        using CommsLinkScope link = TestSupport.UseCommsLink();
+        link.Up(rangeScale: 100f);
+        t.Check("link scope up: full authority",
+            TestSupport.WaitForAuthority(driver, probe, ControlAuthority.Full, 1.0, 10.0) &&
+            TestSupport.GetSignalStatus(probe) == SignalStatus.Connected);
+        link.Down();
+        t.Check("link scope down: no signal",
+            TestSupport.WaitForAuthority(driver, probe, ControlAuthority.NoSignal, 1.0, 10.0) &&
+            TestSupport.GetSignalStatus(probe) != SignalStatus.Connected);
+
+        // As after a universe load, which replaces the rules.
+        Universe.Rules.Comms = CommsRulesLibrary.NewGame with { };
+        link.Up(rangeScale: 100f);
+        t.Check("link scope up after the rules were replaced: full authority",
+            TestSupport.WaitForAuthority(driver, probe, ControlAuthority.Full, 1.0, 10.0));
     }
 }
