@@ -222,17 +222,25 @@ public sealed partial class HeadlessSession
     // GameRules.Comms in a few words, for the log.
     internal static string DescribeComms(CommsRules comms) =>
         $"(SAS hold {(comms.SasHoldsWithoutSignal ? "on" : "off")}, line of sight {(comms.LineOfSight ? "on" : "off")}, range x{comms.RangeScale:G4}, " +
-        $"stations x{comms.GroundStationScale:G4}, relay power {(comms.RelayPower ? "on" : "off")})";
+        $"stations x{comms.GroundStationScale:G4}, relay power {(comms.RelayPower ? "on" : "off")}, " +
+        $"signal delay {(comms.SignalDelay ? "on" : "off")}, station elevation {comms.StationMinElevationDegrees:G4} deg, " +
+        $"control points {comms.ControlPointReachKm:G9} km)";
+
+    // The comms rules a run gets from a KSA_HEADLESS_RULES value, for the self-test of the tokens.
+    internal static CommsRules ParseCommsRules(string value) =>
+        RulesRequest.Parse(value).Comms.ApplyTo(CommsRulesLibrary.NewGame);
 
     // The comms rule values a run names in KSA_HEADLESS_RULES. Each is null when the run leaves it at
     // the game's default (CommsRulesLibrary.NewGame, Core's CommsRules.xml unless a mod adds its own).
     private sealed record CommsRequest(bool? SasHolds, bool? LineOfSight, float? RangeScale,
-        float? GroundStationScale, bool? RelayPower)
+        float? GroundStationScale, bool? RelayPower, bool? SignalDelay, float? StationMinElevationDegrees,
+        float? ControlPointReachKm)
     {
-        public static readonly CommsRequest None = new(null, null, null, null, null);
+        public static readonly CommsRequest None = new(null, null, null, null, null, null, null, null);
 
         public bool Any => SasHolds.HasValue || LineOfSight.HasValue || RangeScale.HasValue ||
-                           GroundStationScale.HasValue || RelayPower.HasValue;
+                           GroundStationScale.HasValue || RelayPower.HasValue || SignalDelay.HasValue ||
+                           StationMinElevationDegrees.HasValue || ControlPointReachKm.HasValue;
 
         public CommsRules ApplyTo(CommsRules defaults) => defaults with
         {
@@ -241,6 +249,9 @@ public sealed partial class HeadlessSession
             RangeScale = RangeScale ?? defaults.RangeScale,
             GroundStationScale = GroundStationScale ?? defaults.GroundStationScale,
             RelayPower = RelayPower ?? defaults.RelayPower,
+            SignalDelay = SignalDelay ?? defaults.SignalDelay,
+            StationMinElevationDegrees = StationMinElevationDegrees ?? defaults.StationMinElevationDegrees,
+            ControlPointReachKm = ControlPointReachKm ?? defaults.ControlPointReachKm,
         };
     }
 
@@ -271,7 +282,7 @@ public sealed partial class HeadlessSession
                     default:
                         throw new InvalidOperationException(
                             $"[HeadlessHarness] {RulesEnvVar} names unknown rule '{token}'. " +
-                            "Known: radiation, lifesupport, signal, settings, and the comms values sashold=, los=, rangescale=, stationscale=, relaypower=.");
+                            "Known: radiation, lifesupport, signal, settings, and the comms values sashold=, los=, rangescale=, stationscale=, relaypower=, signaldelay=, minelevation=, controlreach=.");
                 }
             }
             if (keep && (radiation || lifeSupport || signal))
@@ -294,8 +305,15 @@ public sealed partial class HeadlessSession
                     return comms with { RangeScale = ParseScale(name, value) };
                 case "stationscale":
                     return comms with { GroundStationScale = ParseScale(name, value) };
+                case "signaldelay":
+                    return comms with { SignalDelay = ParseOnOff(name, value) };
+                case "minelevation":
+                    return comms with { StationMinElevationDegrees = ParseRange(name, value, CommsRules.MAX_STATION_MIN_ELEVATION_DEGREES,
+                        $"degrees from 0 to {CommsRules.MAX_STATION_MIN_ELEVATION_DEGREES:G4}") };
+                case "controlreach":
+                    return comms with { ControlPointReachKm = ParseRange(name, value, float.MaxValue, "a distance in km, 0 for no control points") };
                 default:
-                    throw Bad(name, value, "one of sashold, los, rangescale, stationscale, relaypower");
+                    throw Bad(name, value, "one of sashold, los, rangescale, stationscale, relaypower, signaldelay, minelevation, controlreach");
             }
         }
 
@@ -313,6 +331,13 @@ public sealed partial class HeadlessSession
             && float.IsFinite(scale) && scale > 0f
                 ? scale
                 : throw Bad(name, value, "a positive number");
+
+        // As for a scale, CommsRules.Repair would put a value outside the range back to the default.
+        private static float ParseRange(string name, string value, float max, string expected) =>
+            float.TryParse(value, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture, out float number)
+            && number >= 0f && number <= max
+                ? number
+                : throw Bad(name, value, expected);
 
         private static InvalidOperationException Bad(string name, string value, string expected) =>
             new($"[HeadlessHarness] {RulesEnvVar}: '{name}={value}' is not valid, expected {expected}.");

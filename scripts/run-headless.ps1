@@ -32,6 +32,8 @@
 #   -Rules       optional game rules to turn on (KSA_HEADLESS_RULES), comma-separated: radiation,
 #                lifesupport, signal (Require Signal), or settings to keep the rules of the profile's settings file. Empty turns
 #                every rule off, so a run does not depend on the profile, has no random avionics upsets and needs no comms link.
+#                The comms rules take sashold=, los=, relaypower= and signaldelay= (on or off), rangescale= and stationscale=
+#                (a positive number), minelevation= (degrees, 0 to 45) and controlreach= (km, 0 for no control points).
 #   -ContentMods optional mod ids (separated by ',' or ';') the minimal manifest enables after Core and
 #                HeadlessHarness, for content mods (parts, systems) the tests load. Each must be a folder in
 #                the profile's mods folder (after -Deploy), or the run fails with exit 2.

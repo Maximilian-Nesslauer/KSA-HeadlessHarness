@@ -27,6 +27,7 @@ public sealed class CommsRulesTest : IHarnessTest
         SimDriver driver = session.CreateDriver();
         CommsRules before = Universe.Rules.Comms;
         HarnessChecks t = new(Name);
+        CheckTokens(t);
         try
         {
             using (TestSupport.UseRules(requireSignal: true))
@@ -69,6 +70,9 @@ public sealed class CommsRulesTest : IHarnessTest
                         linked && TestSupport.GetAuthority(probe) == ControlAuthority.Full);
                 }
 
+                CheckLinkScope(t, driver, probe);
+                CheckFrozenStations(t, session);
+
                 t.Check("comms scopes put the rules back", Universe.Rules.Comms == before);
             }
         }
@@ -80,5 +84,61 @@ public sealed class CommsRulesTest : IHarnessTest
             TestSupport.ResetSimulationSpeed();
         }
         return t.Finish();
+    }
+
+    private static void CheckTokens(HarnessChecks t)
+    {
+        CommsRules parsed = HeadlessSession.ParseCommsRules("signal,signaldelay=on,minelevation=12.5,controlreach=0");
+        t.Check("tokens set signal delay, elevation and control reach",
+            parsed == CommsRulesLibrary.NewGame with { SignalDelay = true, StationMinElevationDegrees = 12.5f, ControlPointReachKm = 0f },
+            HeadlessSession.DescribeComms(parsed));
+        t.Check("the game accepts the parsed rules", parsed.Check() == CommsRulesProblem.None);
+        foreach (string bad in new[] { "signaldelay=maybe", "minelevation=46", "minelevation=-1", "controlreach=-1", "controlreach=NaN", "controlreach=Infinity" })
+        {
+            bool refused = false;
+            try
+            {
+                HeadlessSession.ParseCommsRules(bad);
+            }
+            catch (InvalidOperationException)
+            {
+                refused = true;
+            }
+            t.Check($"token '{bad}' is refused", refused);
+        }
+    }
+
+    private static void CheckFrozenStations(HarnessChecks t, HeadlessSession session)
+    {
+        using IDisposable comms = TestSupport.UseCommsRules(CommsRulesLibrary.NewGame with { LineOfSight = true });
+        SimDriver turning = session.CreateDriver();
+        turning.StepOrbits = true;
+        turning.Step(10.0, 7);
+        t.Check("turning planets: no warning", !turning.WarnedFrozenStations);
+
+        SimDriver frozen = session.CreateDriver();
+        frozen.Step(10.0, 5);
+        t.Check("planets frozen for 50 s: no warning", !frozen.WarnedFrozenStations);
+        frozen.Step(10.0, 2);
+        t.Check("planets frozen for 70 s: warning", frozen.WarnedFrozenStations);
+    }
+
+    private static void CheckLinkScope(HarnessChecks t, SimDriver driver, Vehicle probe)
+    {
+        using CommsLinkScope link = TestSupport.UseCommsLink();
+        link.Up(rangeScale: 100f);
+        t.Check("link scope up: full authority",
+            TestSupport.WaitForAuthority(driver, probe, ControlAuthority.Full, 1.0, 10.0) &&
+            TestSupport.GetSignalStatus(probe) == SignalStatus.Connected);
+        link.Down();
+        t.Check("link scope down: no signal",
+            TestSupport.WaitForAuthority(driver, probe, ControlAuthority.NoSignal, 1.0, 10.0) &&
+            TestSupport.GetSignalStatus(probe) != SignalStatus.Connected);
+
+        // As after a universe load, which replaces the rules.
+        Universe.Rules.Comms = CommsRulesLibrary.NewGame with { };
+        link.Up(rangeScale: 100f);
+        t.Check("link scope up after the rules were replaced: full authority",
+            TestSupport.WaitForAuthority(driver, probe, ControlAuthority.Full, 1.0, 10.0));
     }
 }
